@@ -30,6 +30,11 @@ def _read_selection(config_root: PureWindowsPath) -> OAuthAccountSelection | Non
     raise ConfigError("Invalid GitCode OAuth account selection or configuration root.")
 
 
+def has_local_oauth_selection(config_root: PureWindowsPath) -> bool:
+    """Only metadata presence, never proof of authentication or permission to use a token."""
+    return _read_selection(config_root) is not None
+
+
 def verify_selected_oauth_identity(config_root: PureWindowsPath) -> OAuthIdentity | None:
     """Re-verify the exact selected subject and login, or return None on native absence only.
 

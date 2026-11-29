@@ -26,13 +26,15 @@ gc setup gh-proxy --configure
 
 GitCode 路由采用失败关闭策略：已知不支持的命令和参数会直接拒绝，不会转发给任一后端。`gc api` 和 `gc pr checks` 等仅支持直接调用的命令不会由代理转发。对于可识别的 Issue 或 PR 参数，即使不在 GitCode 工作目录，GitCode 链接仍会选用这套路由规则。`gc setup gh-proxy --uninstall` 会移除 shim，并且只删除由该命令管理且带标记的 shell/OpenCode 配置。
 
-显式的 GitCode 与 GitHub 目标互相冲突时，代理会在调用后端之前拒绝。检查范围包括仓库位置参数、Issue/PR URL、`--repo`、`--hostname` 和 `GC_GH_TARGET`。原生 `--hostname` 可以选用 GitHub 后端，但不会成为 GitCode 后端支持的参数。直接使用 `gc` 的 Issue/PR 命令会在访问 API 前校验有效 URL、`-R` 或 origin 的 host，不会将其他平台的目标映射为 GitCode 同名仓库。完整 GitCode URL 可在本地 checkout 之外使用，仓库 URL 可带一个末尾斜杠。代理不会把原生 `GH_HOST` 或 `GH_REPO` 转成 GitCode 参数。如果任一变量指向已识别的 GitCode 主机，须显式传入兼容的 GitCode 参数，否则请直接使用 `gc`。原生 GitHub 的变量值保持不变。`GC_GITCODE_HOSTS` 只改变代理路由，不会改变 CLI 固定的 GitCode API 地址，也不会授权其他 host。
+显式的 GitCode 与 GitHub 目标互相冲突时，代理会在调用后端之前拒绝。检查范围包括仓库位置参数、Issue/PR URL、`--repo`、`--hostname` 和 `GC_GH_TARGET`。显式 GitHub 主机名仍可选择原生 gh。GitCode 后端仅在 `auth login` 中支持 `-h/--hostname gitcode.com`，其他命令的主机选择参数仍不支持。直接使用 `gc` 的 Issue/PR 命令会在访问 API 前校验有效 URL、`-R` 或 origin 的 host，不会将其他平台的目标映射为 GitCode 同名仓库。完整 GitCode URL 可在本地 checkout 之外使用，仓库 URL 可带一个末尾斜杠。代理不会把原生 `GH_HOST` 或 `GH_REPO` 转成 GitCode 参数。如果任一变量指向已识别的 GitCode 主机，须显式传入兼容的 GitCode 参数，否则请直接使用 `gc`。原生 GitHub 的变量值保持不变。`GC_GITCODE_HOSTS` 只改变代理路由，不会改变 CLI 固定的 GitCode API 地址，也不会授权其他 host。
 
 在 GitCode 仓库中，`gh --version` 会明确标识 pygitcode proxy、GitCode 目标和 `gc` 后端；`gh auth status` 会显示 `gitcode.com`、GitCode API host、脱敏 token，并明确提示命令目标是 GitCode 而非 GitHub。在 GitHub 仓库中，这两个命令仍保持原生 GitHub CLI 输出。
 
 ## 已对齐能力
 
 `gc issue view 42 -R OWNER/REPO --json number,comments` 返回可见评论数组，不拿 Issue 详情里的评论计数代替。[GitCode 单个 Issue 评论接口](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-issues-number-comments/) 最多读取 10 个数据页，每页 50 条，并用空页确认结束。逐条核对所属 Issue；无权限、超限、数据矛盾或不完整时不输出部分 JSON。并发编辑期间不能保证原子快照。保留 GitCode 的数字 ID、正文、用户、目标和时间字段；根据实有字段提供 `author.login`、`createdAt`、`updatedAt`，不推测 GitHub 专有的查看者、表态或审核属性。结构化读取不在 URL 中携带凭据；服务端允许时可匿名读取。普通文本详情和 `issue list` 不变。
+
+`gc issue list/view --json closed` 直接使用 Issue 原生状态：关闭为 true，开放为 false，未知或缺失为 null。不增加请求，不改变未选字段。
 
 `gc pr checks 42 -R owner/repo --json workflow,state,event` 可从同一份证据中按字段列出当前 PR
 提交的各条流水线，不逐个列出作业，也不判断哪些检查为必需。`state` 为原生运行状态，没有
@@ -86,7 +88,7 @@ gc pr diff 42 --name-only --exclude '*.yml' -e 'generated/*'
 
 直接调用 `gc` 会按原有顺序过滤文件列表，只匹配本来要显示的路径（重命名时不同时匹配新旧两个名字）。匹配完整路径或文件名，区分大小写，因此不含 `/` 的模式可以匹配任意层级的文件。`*` 可匹配单个路径分段内的零个或多个字符：`generated/*` 排除 `generated/a.py`，但保留 `generated/sub/a.py`。`**` 不递归。`?` 恰好匹配一个 Unicode 码点，不匹配斜杠。例如 `src/?.ts` 匹配 `src/图.ts` 而不匹配 `src/ui.ts`。
 
-每个选项只接受一个非空模式，最多重复指定 32 个模式，每个模式最多 512 个 UTF-8 字节。这是 [gh v2.105.0](https://github.com/cli/cli/blob/v2.105.0/pkg/cmd/pr/diff/diff.go) 的子集：查询前拒绝方括号字符类、反斜杠转义、逗号、双引号和不可打印字符。面向 GitCode 的 `gh` 代理不转发此选项。普通 diff 和邮件格式补丁正文不支持过滤。
+每个选项只接受一个非空模式，最多重复指定 32 个模式，每个模式最多 512 个 UTF-8 字节。这是 [gh v2.105.0](https://github.com/cli/cli/blob/v2.105.0/pkg/cmd/pr/diff/diff.go) 的子集：查询前拒绝方括号字符类、其他反斜杠转义、逗号、双引号和不可打印字符。面向 GitCode 的 `gh` 代理不转发此选项。普通 diff 和邮件格式补丁正文不支持过滤。 可用 \*、\?、\[、\] 匹配字面字符，例如 `pages/\[id\].tsx`。
 
 ### PR 评论历史与补丁
 
@@ -176,3 +178,5 @@ SDK 的 `IssueAdapter.status` 使用相同的核验队列，仍返回 `AdapterAc
 自定义客户端须显式实现 `read_issue_status_page(endpoint, params)`，返回有界 JSON、响应头和准确的规范请求 URL，
 不得重试或跟随重定向。标准客户端不接受账号或仓库元数据请求携带查询参数；仓库 Issue 队列只允许
 打开状态、有界分页以及创建人或指派人中的一种过滤条件。不支持的客户端在读取 token 前即拒绝。
+
+`gc repo view OWNER/REPO --json stargazerCount` 只读取一次仓库详情：保留原生非负整数（含 0），不可用时返回 `null`。原有 `stargazers` 字段和仓库列表不变。

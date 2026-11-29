@@ -185,7 +185,22 @@ ENTRIES: list[CompatEntry] = [
         "workflow view",
         None,
         CompatStatus.IMPLEMENTED,
-        "Workflow metadata from a bounded definition-list lookup; no YAML retrieval.",
+        "Default: workflow metadata from a bounded definition-list lookup.",
+        proxy_allowed=False,
+    ),
+    _e(
+        "workflow view",
+        "--yaml",
+        CompatStatus.IMPLEMENTED,
+        "Partial, direct gc only: read the current public registration's path at a pinned GitCode commit; "
+        "not historical workflow registration.",
+        proxy_allowed=False,
+    ),
+    _e(
+        "workflow view",
+        "--ref",
+        CompatStatus.IMPLEMENTED,
+        "Partial, direct gc only: with --yaml, a full nonzero commit SHA-1; no branch or tag.",
         proxy_allowed=False,
     ),
     _e(
@@ -288,6 +303,14 @@ ENTRIES: list[CompatEntry] = [
         None,
         CompatStatus.IMPLEMENTED,
         "Uses unofficial GitCode endpoint; unstable (PR #83)",
+    ),
+    _e(
+        "issue related-prs",
+        None,
+        CompatStatus.IMPLEMENTED,
+        "GitCode-only: bounded single-response PR associations, not closing relationships.",
+        gc_extension=True,
+        proxy_allowed=False,
     ),
     _e("issue lock", None, CompatStatus.NOT_IN_CLI),
     _e("issue pin", None, CompatStatus.NOT_IN_CLI),

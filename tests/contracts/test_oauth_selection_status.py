@@ -65,7 +65,9 @@ def test_cli_selection_reads_only_scoped_metadata(isolated):
     assert backend.mock_calls == [call.get(oauth_account_selection._target(ROOT))]
 
 
-@pytest.mark.parametrize("value", [None, SECRET, OSError(SECRET), oauth_credential_store._MissingCredentialError(SECRET)])
+@pytest.mark.parametrize(
+    "value", [None, SECRET, OSError(SECRET), oauth_credential_store._MissingCredentialError(SECRET)]
+)
 def test_selection_fails_closed_on_legacy_absence_corruption_or_backend_error(isolated, value):
     backend, _ = isolated
     if isinstance(value, Exception):
@@ -110,19 +112,20 @@ def test_explicit_path_is_direct_cli_only(isolated, monkeypatch):
     ],
 )
 def test_process_entry_never_resolves_pat_or_network_before_status_parsing(tmp_path, args, rc, message):
-    # Import the actual root entry, forbid both PAT aliases and DNS/sockets, then invoke it.
+    # Install the guard before importing the actual entry, including native imports.
     # Use no real host environment or OS store; force only this command's platform gate.
     script = """
 import sys
 from types import SimpleNamespace
-from gitcode_cli import cli, config
-from gitcode_cli.commands import auth
 def fail(*args, **kwargs):
     raise AssertionError('unexpected PAT resolution')
 def audit(event, unused):
-    if event.startswith('socket.'):
-        raise AssertionError('unexpected network')
+    if event.startswith('socket.') or event in {'ctypes.dlopen', 'ctypes.dlsym'}:
+        raise AssertionError('unexpected external operation')
 sys.addaudithook(audit)
+from gitcode_cli import cli, config
+from gitcode_cli.commands import auth
+assert 'gitcode_cli.oauth_credential_store' not in sys.modules
 cli.get_token = config.get_token = auth.get_token = auth.load_config = fail
 auth.sys = SimpleNamespace(platform="linux")
 cli.main()
@@ -138,7 +141,13 @@ cli.main()
         if name in os.environ:
             env[name] = os.environ[name]
     res = subprocess.run(
-        [sys.executable, "-c", script, *args], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=15
+        [sys.executable, "-c", script, *args],
+        check=False,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
     )
     assert res.returncode == rc and message in res.stdout + res.stderr
     assert SECRET not in res.stdout + res.stderr and not list(tmp_path.iterdir())

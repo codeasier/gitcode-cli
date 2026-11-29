@@ -12,7 +12,6 @@ from ..context import AppContext
 from ..errors import APIError, NetworkError
 from ..formatters import output_result
 from ..helptext import GCSectionGroup, set_gc_help
-from ..oauth_selected_identity import has_local_oauth_selection
 from ..services import UserService
 from ..utils import safe_echo
 
@@ -148,6 +147,10 @@ def _show_local_oauth_selection() -> None:
         raise click.UsageError("Use gc directly for --oauth-selection.")
     if sys.platform != "win32":
         raise click.ClickException("Local OAuth selection is supported on Windows only.")
+    # Importing the native backend also initializes ctypes. Keep it off
+    # ordinary CLI startup, help, and unsupported-platform paths.
+    from ..oauth_selected_identity import has_local_oauth_selection  # noqa: PLC0415
+
     if not has_local_oauth_selection(PureWindowsPath(config.CONFIG_DIR)):
         raise click.ClickException("No local GitCode OAuth selection; no fallback was used.")
     safe_echo("Local GitCode OAuth selection: present (authentication not checked).")

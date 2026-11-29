@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
@@ -20,6 +21,8 @@ from .file_writes import (
     validate_write_branch,
     write_file,
 )
+from .label_writes import LABEL_WRITE_METHODS, LabelColor, LabelName, write_label
+from .review_comments import write_inline_comment, write_review_reply
 
 PositiveNumber = Annotated[int, Field(ge=1)]
 Name = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")]
@@ -78,6 +81,39 @@ class BranchArgs(RepoArgs):
     @classmethod
     def validate_branch(cls, value: str) -> str:
         return _safe_reference(value)
+
+
+class ForkSyncStatusArgs(RepoArgs):
+    branch: Reference = Field(description="Explicit short branch name on the fork.")
+
+    @field_validator("branch")
+    @classmethod
+    def validate_branch(cls, value: str) -> str:
+        return validate_write_branch(value)
+
+
+_FORK_SYNC_SENSITIVE = re.compile(
+    r"://|[=@%]|\b(?:bearer|basic|authorization|cookie|token|password|secret|credential|signature|api[-_ ]?key)\b"
+    r"|(?:access|private|refresh|id|session)[-_]?token|-----BEGIN |\b(?:gh[pousr]_|github_pat_|glpat-)",
+    re.IGNORECASE,
+)
+
+
+def _fork_sync_status(result: Any) -> dict[str, Any]:
+    if not isinstance(result, dict) or type(result.get("repo_sync_result")) is not bool:
+        raise GitCodeError("invalid_response", "GitCode did not return a boolean fork sync result.")
+    message = result.get("repo_sync_message")
+    if message is not None:
+        if not isinstance(message, str):
+            raise GitCodeError("invalid_response", "GitCode returned an invalid fork sync message.")
+        if (
+            len(message) > 512
+            or not message.isprintable()
+            or "[REDACTED]" in message
+            or _FORK_SYNC_SENSITIVE.search(message)
+        ):
+            message = "[message withheld]"
+    return {"repo_sync_result": result["repo_sync_result"], "repo_sync_message": message}
 
 
 class FileArgs(RepoArgs):
@@ -210,6 +246,27 @@ class DeleteFileArgs(FileWriteArgs):
         return value.lower()
 
 
+class CreateLabelArgs(RepoArgs):
+    name: LabelName
+    color: LabelColor
+
+
+class TargetLabelArgs(RepoArgs):
+    name: LabelName
+    expected_id: PositiveNumber = Field(description="Current label ID observed in this repository.")
+
+
+class UpdateLabelArgs(TargetLabelArgs):
+    new_name: LabelName | None = None
+    color: LabelColor | None = None
+
+    @model_validator(mode="after")
+    def require_change(self) -> UpdateLabelArgs:
+        if self.color is None and self.new_name is None:
+            raise ValueError("Provide new_name or color.")
+        return self
+
+
 class ListIssuesArgs(PageArgs):
     state: Literal["open", "closed", "all"] = "open"
     search: Annotated[str, Field(max_length=1024)] | None = None
@@ -336,6 +393,42 @@ class PullCommentArgs(PullArgs):
     body: Annotated[str, Field(min_length=1, max_length=65_536)]
 
 
+class ReviewTextArgs(PullCommentArgs):
+    @field_validator("body")
+    @classmethod
+    def validate_review_text(cls, value: str) -> str:
+        utf8_bytes(value, maximum=65_536)
+        if not value.strip() or "\x00" in value:
+            raise ValueError("Provide nonblank UTF-8 text without NUL characters.")
+        return value
+
+
+class InlineCommentArgs(ReviewTextArgs):
+    expected_head_sha: BlobSHA = Field(
+        description="Full PR head SHA observed when reviewing the diff."
+    )
+    path: Annotated[str, Field(min_length=1, max_length=4096)]
+    position: Annotated[int, Field(ge=1, le=2_147_483_647)] = Field(
+        description="One-based absolute line on the right (new) side, not an offset into the diff."
+    )
+
+    @field_validator("path")
+    @classmethod
+    def validate_review_path(cls, value: str) -> str:
+        utf8_bytes(value, maximum=4096)
+        return _safe_file_path(value)
+
+
+class DiscussionReplyArgs(ReviewTextArgs):
+    discussion_id: Annotated[
+        str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+    ] = Field(
+        description="Native discussion_id from the requested PR's comment list, not a note ID."
+    )
+    page: Annotated[int, Field(ge=1, le=2_147_483_647)] = 1
+    per_page: Annotated[int, Field(ge=1, le=100)] = 30
+
+
 class MergePullArgs(PullArgs):
     merge_method: Literal["merge", "rebase"] = "merge"
     squash: bool = False
@@ -361,6 +454,11 @@ SPECS = (
     ),
     ToolSpec("list_branches", "Read one page of GitCode repository branches.", PageArgs),
     ToolSpec("get_branch", "Read a GitCode branch and its current commit.", BranchArgs),
+    ToolSpec(
+        "get_fork_sync_status",
+        "Read the provider's fork synchronization status for an explicit branch. Does not synchronize or update the fork.",
+        ForkSyncStatusArgs,
+    ),
     ToolSpec(
         "get_file_contents",
         "Read a repository file at a chosen ref; preserves the API content encoding.",
@@ -432,6 +530,26 @@ SPECS = (
         PageArgs,
     ),
     ToolSpec(
+        "create_label",
+        "Create a repository task label, not an Issue/PR assignment. Requires a six-digit RGB color. No force/upsert or retry. Verifies the mutation receipt.",
+        CreateLabelArgs,
+        False,
+    ),
+    ToolSpec(
+        "update_label",
+        "Rename/recolor one repository task label after checking its exact name and ID. Checks the write receipt. Not atomic with preflight; no automatic retry.",
+        UpdateLabelArgs,
+        False,
+        True,
+    ),
+    ToolSpec(
+        "delete_label",
+        "Delete a repository task label after checking its exact name and ID; read back at most 1000 labels plus an empty page. Observations are not an atomic snapshot. No automatic retry.",
+        TargetLabelArgs,
+        False,
+        True,
+    ),
+    ToolSpec(
         "list_milestones",
         "Read a client-side page of milestones after one size-bounded unpaged upstream fetch. Each page re-fetches the collection.",
         PageArgs,
@@ -483,6 +601,21 @@ SPECS = (
         "add_pull_request_comment",
         "Post a general PR comment; does not create a GitHub request-changes review.",
         PullCommentArgs,
+        False,
+    ),
+    ToolSpec(
+        "add_pull_request_inline_comment",
+        "Post one published inline comment on a verified right-side file line. "
+        "Checks a bounded text diff against the observed PR head; GitCode does not atomically bind the write to that SHA. "
+        "Read the PR comments to verify placement; does not submit a review or approve.",
+        InlineCommentArgs,
+        False,
+    ),
+    ToolSpec(
+        "reply_to_pull_request_discussion",
+        "Reply once to a discussion shown on a specific page of this PR's comments. Use the same page and "
+        "per_page as list_pull_request_comments. Does not start a thread, resolve it, or approve the PR.",
+        DiscussionReplyArgs,
         False,
     ),
     ToolSpec(
@@ -604,6 +737,18 @@ class GitCodeTools:
             return self.api.page(f"{prefix}/branches", **data)
         if action == "get_branch":
             return self.api.get(f"{prefix}/branches/{segment(data['branch'])}")
+        if action == "get_fork_sync_status":
+            if self.api.token and any(
+                self.api.token in value for value in (owner, repo, data["branch"])
+            ):
+                raise GitCodeError(
+                    "invalid_arguments", "Fork sync status target must not contain credentials."
+                )
+            return _fork_sync_status(
+                self.api.request(
+                    "GET", f"{prefix}/sync_repo", params=data, _strict_identity_json=True
+                )
+            )
         if action == "get_file_contents":
             return self.api.files.get(owner, repo, data.pop("path"), **data)
         if action == "get_repository_tree":
@@ -645,6 +790,8 @@ class GitCodeTools:
             return self.api.issues.update(owner, repo, str(number), **data)
         if action == "add_issue_comment":
             return self.api.issues.comment(owner, repo, str(data["issue_number"]), data["body"])
+        if action in LABEL_WRITE_METHODS:
+            return write_label(self.api, prefix, action, data)
         if action == "list_labels":
             items = self.api.issues.list_labels(owner, repo)
             return self.api.collection_page_result(items, **data)
@@ -681,6 +828,10 @@ class GitCodeTools:
             return self.api.pulls.update(owner, repo, number, **data)
         if action == "add_pull_request_comment":
             return self.api.pulls.comment(owner, repo, data["pull_number"], data["body"])
+        if action == "add_pull_request_inline_comment":
+            return write_inline_comment(self.api, owner, repo, **data)
+        if action == "reply_to_pull_request_discussion":
+            return write_review_reply(self.api, owner, repo, **data)
         if action == "approve_pull_request":
             return self.api.pulls.review(owner, repo, data["pull_number"], force=False)
         if action == "merge_pull_request":

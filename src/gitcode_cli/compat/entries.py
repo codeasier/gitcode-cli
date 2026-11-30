@@ -914,7 +914,11 @@ ENTRIES: list[CompatEntry] = [
         proxy_allowed=False,
     ),
     _e(
-        "repo clone", "-u/--upstream-remote-name", CompatStatus.NOT_IN_CLI, "Upstream remote management not implemented"
+        "repo clone",
+        "-u/--upstream-remote-name",
+        CompatStatus.IMPLEMENTED,
+        "Direct gc long form only; verifies/registers parent without fetching. Native -u remains upload-pack.",
+        proxy_allowed=False,
     ),
     _e(
         "repo fork",

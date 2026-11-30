@@ -118,6 +118,7 @@ def bounded_json_response(
         "Commit detail",
         "Release metadata",
         "Repository labels",
+        "Repository detail",
         "OAuth identity",
     ],
     endpoint: str,

@@ -109,7 +109,7 @@ gc pr diff 42 --patch > review.patch
 
 `gc repo clone --no-upstream owner/project work -- --depth 1` 显式选择直接调用 gc 时已有的行为：gc 调用原生 `git clone`，不查询 fork 父仓库、不从父仓库抓取，也不注册父仓库 remote。省略 `work` 时使用 Git 的默认目录。原生 Git 的传输、URL 重写、分支跟踪和退出码仍然生效；该选项不保证用户配置下的 Git 会连接哪个地址。
 
-此模式下，原生 Git 参数必须放在 `--` 后。例如 `-- -u PROGRAM` 指定的是 Git 的 **upload-pack**，不是 remote 名称。不带新选项的直接克隆仍按原方式透传 Git 参数。gc 不支持用 gh 的 `-u/--upstream-remote-name` 注册父仓库，GitCode 目标的 gh 代理仍拒绝两个 upstream 选项。
+此模式下，原生 Git 参数必须放在 `--` 后。例如 `-- -u PROGRAM` 指定的是 Git 的 **upload-pack**，不是 remote 名称。不带新选项的直接克隆仍按原方式透传 Git 参数。直接执行 `gc repo clone --upstream-remote-name team OWNER/FORK [DIRECTORY]` 可在 POSIX 上登记父仓库，不拉取父仓库，也不改变 origin 的跟踪分支。只支持长选项，需 GitCode API token、可信稳定父目录下不存在的目标及无额外 Git 参数。两次固定主机 Bearer GET 交叉核对 fork 和父仓的 ID 与名称，不跟随返回的 URL；原生 Git 只克隆 fork，不传递 CLI token。仅支持简单 Git 配置：有 URL 重写、Git 配置 include、凭据助手、自定义 remote/template/hook、不识别的配置或 Git 环境覆盖时拒绝，不绕过现有设置。原生 clone 或 remote 配置失败返回非零，新目录可能保留供检查；不复用已有路径，不保证后续操作修改 Git 配置后的行为。GitCode 目标的 gh 代理仍拒绝两个 upstream 选项。
 
 ## 设置检出目录的默认 GitCode 仓库
 

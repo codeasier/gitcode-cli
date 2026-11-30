@@ -15,6 +15,7 @@ from ..formatters import format_repo_detail, format_repo_list, output_result, re
 from ..helptext import GCSectionCommand, GCSectionGroup, set_gc_help
 from ..json_projection import repo_is_archived, repo_name_with_owner
 from ..repo import parse_remote_url_with_host, parse_repo_with_host, validate_gitcode_repo
+from ..repo_clone_upstream import named_clone
 from ..repo_default import configured_target, set_default, unset_default, view_default
 from ..repo_read import origin_target
 from ..repo_read_dir import DEFAULT_FIELDS as READ_DIR_DEFAULT_FIELDS
@@ -632,18 +633,39 @@ class _RepoCloneCommand(GCSectionCommand):
             arg.startswith("-") and arg not in {"--no-upstream", "--help"} for arg in prefix
         ):
             raise click.UsageError(
-                "With --no-upstream, put native git clone options after --. Named fork remotes are not supported.",
+                "With --no-upstream, put native git clone options after --. Do not combine upstream modes.",
                 ctx,
             )
+        named = [v for v in prefix if v == "--upstream-remote-name" or v.startswith("--upstream-remote-name=")]
+        if named and (
+            len(named) != 1
+            or "--" in args
+            or any(v.startswith("-") and v not in named and v != "--help" for v in prefix)
+        ):
+            raise click.UsageError("Named-upstream clone accepts one explicit name and no native Git flags.", ctx)
         return super().parse_args(ctx, args)
 
 
 @repo_group.command("clone", cls=_RepoCloneCommand, context_settings={"ignore_unknown_options": True})
 @click.option("--no-upstream", is_flag=True, help="Do not discover or add a fork parent (the default).")
+@click.option("--upstream-remote-name", help="Register the verified fork parent locally without fetching (POSIX).")
 @click.argument("repository")
 @click.argument("directory", required=False)
 @click.argument("gitflags", nargs=-1, type=click.UNPROCESSED)
-def repo_clone(repository: str, directory: str | None, gitflags: tuple[str, ...], no_upstream: bool) -> None:
+@click.pass_context
+def repo_clone(
+    ctx: click.Context,
+    repository: str,
+    directory: str | None,
+    gitflags: tuple[str, ...],
+    no_upstream: bool,
+    upstream_remote_name: str | None,
+) -> None:
+    if upstream_remote_name is not None:
+        if gitflags or ctx.obj["app"].repo is not None or os.environ.get("GC_GH_PROXY_ACTIVE") == "1":
+            raise click.UsageError("Use direct gc with one explicit fork and no additional options.")
+        named_clone(repository, directory, upstream_remote_name, ctx.obj["app"].token)
+        return
     owner, repo = _parse_repository_arg(repository)
     # With ignore_unknown_options, click may stuff a passthrough flag into the
     # optional `directory` positional; prepending whatever landed there keeps
@@ -868,7 +890,10 @@ repo_clone.short_help = "Clone a repository locally"
 repo_clone.help = "Clone a gitcode.com repository locally, passing extra flags to git clone after --."
 set_gc_help(
     repo_clone,
-    gc_usage="gc repo clone [--no-upstream] <repository> [<directory>] [-- <gitflags>...]",
+    gc_usage=(
+        "gc repo clone [--no-upstream] <repository> [<directory>] [-- <gitflags>...]\n"
+        "       gc repo clone --upstream-remote-name NAME OWNER/FORK [DIRECTORY]"
+    ),
     gc_examples=["gc repo clone --no-upstream owner/project work -- --depth 1"],
 )
 repo_fork.short_help = "Create a fork of a repository"

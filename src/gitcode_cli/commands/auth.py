@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import PureWindowsPath
 
 import click
 
@@ -141,7 +142,26 @@ def auth_logout(ctx: click.Context, user: str | None) -> None:
     safe_echo("Logged out.")
 
 
+def _show_local_oauth_selection() -> None:
+    if os.environ.get("GC_GH_PROXY_ACTIVE") == "1":
+        raise click.UsageError("Use gc directly for --oauth-selection.")
+    if sys.platform != "win32":
+        raise click.ClickException("Local OAuth selection is supported on Windows only.")
+    # Importing the native backend also initializes ctypes. Keep it off
+    # ordinary CLI startup, help, and unsupported-platform paths.
+    from ..oauth_selected_identity import has_local_oauth_selection  # noqa: PLC0415
+
+    if not has_local_oauth_selection(PureWindowsPath(config.CONFIG_DIR)):
+        raise click.ClickException("No local GitCode OAuth selection; no fallback was used.")
+    safe_echo("Local GitCode OAuth selection: present (authentication not checked).")
+
+
 @auth_group.command("status", short_help="Show authentication status", help="Show authentication status.")
+@click.option(
+    "--oauth-selection",
+    is_flag=True,
+    help="Check only for a local Windows OAuth selection. Does not verify a login or contact GitCode.",
+)
 @click.option("-a", "--active", is_flag=True, help="Show only the effective account.")
 @click.option(
     "--json", "json_fields", is_flag=False, flag_value="", default=None, help="Output JSON; available field: hosts."
@@ -150,8 +170,19 @@ def auth_logout(ctx: click.Context, user: str | None) -> None:
 @click.option("-t", "--template", help="Format JSON using a Go template string. Requires --json.")
 @click.pass_context
 def auth_status(
-    ctx: click.Context, active: bool, json_fields: str | None, jq_query: str | None, template: str | None
+    ctx: click.Context,
+    oauth_selection: bool,
+    active: bool,
+    json_fields: str | None,
+    jq_query: str | None,
+    template: str | None,
 ) -> None:
+    if oauth_selection:
+        other_options = (json_fields, jq_query, template, ctx.find_root().params.get("token"))
+        if active or any(value is not None for value in other_options):
+            raise click.UsageError("--oauth-selection cannot be combined with PAT or formatting options.")
+        _show_local_oauth_selection()
+        return
     if jq_query is not None and template is not None:
         raise click.UsageError("Specify only one of --jq or --template.")
     if json_fields is None and (jq_query is not None or template is not None):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryFile
@@ -46,8 +46,9 @@ FIELDS = [
     "targetCommitish",
     "url",
 ]
-
-_SOURCE_ARCHIVE_SUFFIXES = ("zip", "tar.gz", "tar.bz2", "tar")
+_ARCHIVE_FIELDS = {"tarballUrl": "tar.gz", "zipballUrl": "zip"}
+_SOURCE_ARCHIVE_SUFFIXES = (*_ARCHIVE_FIELDS.values(), "tar.bz2", "tar")
+VIEW_FIELDS = [*FIELDS, *_ARCHIVE_FIELDS]
 _ARCHIVE_SEGMENT = r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}"
 _ARCHIVE_REPO = re.compile(rf"https://gitcode\.com/({_ARCHIVE_SEGMENT})/({_ARCHIVE_SEGMENT})")
 
@@ -75,7 +76,9 @@ def _web(base: str, row: dict) -> str | None:
     return value
 
 
-def _project(row: dict, base: str) -> dict:
+def _project(
+    row: dict, base: str, *, with_assets: bool = True, confirmed_source_names: frozenset[str] = frozenset()
+) -> dict:
     status = row.get("release_status")
     author = row.get("author")
     return {
@@ -91,10 +94,10 @@ def _project(row: dict, base: str) -> dict:
         # Never render temporary transfer URLs, callback headers or query credentials.
         "assets": [
             {k: a[k] for k in ("id", "name", "size", "digest") if k in a}
-            for a in binary.asset_map(row).values()
-            if not _is_projected_archive(a, base, row["tag_name"])
+            for name, a in binary.asset_map(row).items()
+            if name not in confirmed_source_names and not _is_projected_archive(a, base, row["tag_name"])
         ]
-        if isinstance(row.get("assets"), list)
+        if with_assets and isinstance(row.get("assets"), list)
         else None,
     }
 
@@ -122,9 +125,46 @@ def _is_projected_archive(asset: dict, base: str, tag: str) -> bool:
     return binary.is_archive(asset)
 
 
-def _check_fields(fields):
-    if fields and any(s.strip() not in FIELDS for s in fields.split(",")):
-        raise click.UsageError("Available JSON fields: " + ", ".join(FIELDS))
+def _source_archive_assets(row: dict, base: str, suffixes: Iterable[str], token: str) -> dict[str, dict]:
+    result: dict[str, dict] = {}
+    identity = _ARCHIVE_REPO.fullmatch(base)
+    tag, assets = row["tag_name"], row.get("assets")
+    if identity is None or not re.fullmatch(_ARCHIVE_SEGMENT, tag) or not is_single_ref(tag):
+        return result
+    if not isinstance(assets, list):
+        return result
+    for suffix in suffixes:
+        name = f"{identity[2]}-{tag}.{suffix}"
+        key = binary.filename_key(name)
+        matches = [
+            a
+            for a in assets
+            if isinstance(a, dict) and isinstance(a.get("name"), str) and binary.filename_key(a["name"]) == key
+        ]
+        if len(matches) != 1:
+            continue
+        asset = matches[0]
+        # Accept only the documented, unambiguous source route for this release.
+        # Exact equality excludes URL aliases, encoded components and signed
+        # query strings. The constructed URL is not used as a fallback.
+        expected = f"{base}/-/archive/{tag}/{name}"
+        url = asset.get("browser_download_url")
+        if (
+            asset["name"] == name
+            and asset.get("type") in (None, "SOURCE", "source", suffix)
+            and isinstance(url, str)
+            and url == expected
+            and (not token or token not in url)
+        ):
+            result[suffix] = asset
+    return result
+
+
+def _check_fields(fields: str | None, allowed: list[str] = FIELDS) -> set[str]:
+    selected = {s.strip() for s in fields.split(",")} if fields else set()
+    if selected.difference(allowed):
+        raise click.UsageError("Available JSON fields: " + ", ".join(allowed))
+    return selected
 
 
 @click.group("release", cls=GCSectionGroup, help="Manage GitCode releases and release attachments.")
@@ -183,11 +223,23 @@ def release_list(ctx, repo_name, limit, order, exclude_pre_releases, fields, jq,
 @template_option
 @click.pass_context
 def release_view(ctx, tag, repo_name, web, fields, jq, template):
-    _check_fields(fields)
+    selected = _check_fields(fields, VIEW_FIELDS)
+    archive_fields = selected.intersection(_ARCHIVE_FIELDS)
     if web and (fields or jq or template):
         raise click.UsageError("--web cannot be combined with output formatting")
     with _service(ctx, repo_name) as (svc, base):
-        row = _project(svc.get(tag), base)
+        raw = svc.get(tag)
+        if archive_fields:
+            with_assets = "assets" in selected
+            # The attachment projection still validates every row not proven to be a source archive.
+            # Check all documented formats for mixed output, even when only one URL is requested.
+            suffixes = _SOURCE_ARCHIVE_SUFFIXES if with_assets else tuple(_ARCHIVE_FIELDS[f] for f in archive_fields)
+            archives = _source_archive_assets(raw, base, suffixes, ctx.obj["app"].token)
+            confirmed = frozenset(asset["name"] for asset in archives.values() if asset.get("type") == "source")
+            row = _project(raw, base, with_assets=with_assets, confirmed_source_names=confirmed)
+            row.update({f: archives.get(_ARCHIVE_FIELDS[f], {}).get("browser_download_url") for f in archive_fields})
+        else:
+            row = _project(raw, base)
     if web:
         if not row["url"]:
             safe_echo("No individual release page returned; opening the repository releases list.", err=True)
@@ -446,4 +498,4 @@ set_gc_help(
 )
 set_gc_help(release_create, gc_aliases=["new"])
 set_gc_help(release_list, gc_json_fields=FIELDS, gc_aliases=["ls"])
-set_gc_help(release_view, gc_json_fields=FIELDS)
+set_gc_help(release_view, gc_json_fields=VIEW_FIELDS)

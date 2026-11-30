@@ -1096,18 +1096,23 @@ def _personal_status_target(repo_name: str | None, configured_repo: str | None) 
 @click.option("--page", type=click.IntRange(min=1), help="With -c, read only this page of open PRs (default: 1).")
 @click.option(
     "--scope",
+    "scopes",
     type=click.Choice(SCOPES),
+    multiple=True,
     metavar="SCOPE",
     help="Personal GitCode scope across repositories; use -R to restrict it.",
 )
 @click.pass_context
 def pr_status(
-    ctx: click.Context, repo_name: str | None, conflict_status: bool, scope: str | None, page: int | None
+    ctx: click.Context, repo_name: str | None, conflict_status: bool, scopes: tuple[str, ...], page: int | None
 ) -> None:
+    if len(scopes) > 1:
+        raise click.UsageError("--scope may only be supplied once.")
     if page is not None and not conflict_status:
         raise click.UsageError("--page requires --conflict-status (-c).")
     app = ctx.obj["app"]
-    if scope is not None:
+    if scopes:
+        scope = scopes[0]
         if conflict_status:
             raise click.UsageError("--scope cannot be combined with --conflict-status.")
         target = _personal_status_target(repo_name, app.repo)

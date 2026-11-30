@@ -91,6 +91,25 @@ def test_installed_entrypoint_version(run_gc, entrypoint, args):
     assert result.stderr == ""
 
 
+@pytest.mark.parametrize(
+    ("first", "last", "message"),
+    [
+        ("created_by_me", "created_by_me", "--scope may only be supplied once"),
+        ("created_by_me", "assigned_to_me", "--scope may only be supplied once"),
+        ("invalid", "created_by_me", "Invalid value"),
+        ("created_by_me", "invalid", "Invalid value"),
+    ],
+)
+def test_pr_status_rejects_repeated_scope_before_request(run_gc, first, last, message):
+    result = run_gc(
+        ["pr", "status", "--scope", first, f"--scope={last}"],
+        env={"GC_TOKEN": "synthetic-scope-test-token"},
+    )
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert message in result.stderr
+
+
 def test_auth_config_roundtrip_is_isolated(run_gc, isolated_home):
     config = isolated_home / ".config" / "gc" / "config.json"
     assert not config.exists()

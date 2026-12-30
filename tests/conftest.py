@@ -12,6 +12,18 @@ from gitcode_cli.context import AppContext
 from gitcode_cli.services import IssueService, PullRequestService
 
 
+@pytest.fixture(autouse=True)
+def isolate_offline_credentials(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Never let an offline assertion or HTTP mock see a developer credential."""
+    if request.node.get_closest_marker("live"):
+        return
+    from gitcode_cli import config
+
+    monkeypatch.delenv("GC_TOKEN", raising=False)
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "offline-gc")
+    monkeypatch.setattr(config, "CONFIG_PATH", config.CONFIG_DIR / "config.json")
+
+
 @pytest.fixture
 def mock_token() -> str:
     return "test-token-123"

@@ -1,22 +1,26 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
+import sys
 
 import click
 
+from ._template import render_template
 from .utils import safe_echo
 
 
 def dump_json(data, fields: list[str] | None = None) -> str:
     if fields:
-        if isinstance(data, list):
-            data = [_filter_fields(item, fields) for item in data]
-        else:
-            data = _filter_fields(data, fields)
+        data = _project(data, fields)
     return json.dumps(data, ensure_ascii=False, indent=2)
+
+
+def _project(data, fields):
+    if isinstance(data, list):
+        return [_filter_fields(item, fields) for item in data]
+    return _filter_fields(data, fields)
 
 
 def _field_value(item: dict, field: str):
@@ -202,12 +206,9 @@ def format_repo_detail(item: dict) -> str:
 
 
 def _parse_jq_output(stdout: str):
-    output = stdout.strip()
-    if not output:
-        return []
-    if output[0] == "[":
-        return json.loads(output)
-    return [json.loads(line) for line in output.splitlines()]
+    # jq -c emits one value per LF, including arrays. Unicode line separators
+    # inside strings are ordinary data, so str.splitlines() is unsuitable.
+    return [json.loads(line) for line in stdout.split("\n") if line.strip()]
 
 
 def apply_jq(data, query: str):
@@ -224,7 +225,7 @@ def apply_jq(data, query: str):
     if jq_bin:
         try:
             proc = subprocess.run(
-                [jq_bin, "-c", query],
+                [jq_bin, "-c", " " + query if query.startswith("-") else query],
                 input=json.dumps(data),
                 capture_output=True,
                 text=True,
@@ -233,45 +234,36 @@ def apply_jq(data, query: str):
         except subprocess.CalledProcessError as exc:
             message = (exc.stderr or exc.stdout or str(exc)).strip()
             raise click.ClickException(f"jq expression error: {message}") from exc
-        return _parse_jq_output(proc.stdout)
-    raise click.ClickException("jq is required for --jq. Install with: pip install pyjq or install jq CLI.")
+        try:
+            return _parse_jq_output(proc.stdout)
+        except ValueError as exc:
+            raise click.ClickException("Invalid JSON from jq") from exc
+    raise click.ClickException("jq is required for --jq. Install with: pip install jq or install jq CLI.")
 
 
-def render_template(data, template: str) -> str:
-    def replacer(match):
-        if not isinstance(data, dict):
-            return ""
-        value = _field_value(data, match.group(1))
-        return str(value) if value is not None else ""
-
-    range_match = re.fullmatch(r"\{\{range \.\}\}(.+)\{\{end\}\}", template, flags=re.S)
-    if range_match and isinstance(data, list):
-        return "".join(render_template(item, range_match.group(1)) for item in data)
-    return re.sub(r"\{\{\s*\"\\n\"\s*\}\}", "\n", re.sub(r"\{\{\.(\w+(?:\.\w+)*)\}\}", replacer, template))
+def _json_output(value, *, compact=False):
+    if sys.stdout.isatty():
+        return dump_json(value)
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":") if compact else None)
 
 
 def output_result(data, json_fields: str | None, jq_query: str | None, template: str | None, default_formatter):
-    if jq_query:
-        data = apply_jq(data, jq_query)
-        if len(data) == 1:
-            data = data[0]
-        safe_echo(dump_json(data))
-        return
-    if template:
-        if json_fields:
-            fields = [f.strip() for f in json_fields.split(",")]
-            if isinstance(data, list):
-                data = [_filter_fields(item, fields) for item in data]
-            else:
-                data = _filter_fields(data, fields)
-        if isinstance(data, list) and "{{range .}}" not in template:
-            for item in data:
-                safe_echo(render_template(item, template))
-        else:
-            safe_echo(render_template(data, template))
-        return
+    if jq_query and template:
+        raise click.UsageError("Use only one of --jq or --template.")
     if json_fields:
-        fields = [f.strip() for f in json_fields.split(",")]
-        safe_echo(dump_json(data, fields=fields))
-        return
-    default_formatter(data)
+        data = _project(data, [f.strip() for f in json_fields.split(",")])
+    if jq_query:
+        results = apply_jq(data, jq_query)
+        if json_fields:
+            for value in results:
+                safe_echo(value if isinstance(value, str) else _json_output(value, compact=True))
+        else:
+            # Standalone -q is a gc extension returning one JSON document.
+            safe_echo(dump_json(results[0] if len(results) == 1 else results))
+    elif template:
+        text = render_template(data, template, implicit_rows=True)
+        click.echo(text, nl=False, color=True)
+    elif json_fields:
+        safe_echo(_json_output(data))
+    else:
+        default_formatter(data)

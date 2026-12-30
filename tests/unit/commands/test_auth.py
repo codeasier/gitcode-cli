@@ -225,7 +225,7 @@ class TestStructuredAuthStatus:
         )
 
         assert result.exit_code == 0, result.output
-        assert json.loads(result.output) == "alice"
+        assert result.output == "alice\n"
 
     def test_json_template_uses_shared_formatter(self, runner, client):
         result = runner.invoke(

@@ -78,5 +78,5 @@ def test_view_selected_count_can_be_formatted_as_template(run):
     client.get.return_value = {"stargazers_count": 4}
     result = invoke("view", "example/widget", "--json", "stargazerCount", "--template", "{{.stargazerCount}}")
     assert result.exit_code == 0, result.output
-    assert result.output == "4\n"
+    assert result.output == "4"  # Templates emit only explicitly requested line breaks.
     client.get.assert_called_once_with("/repos/example/widget")

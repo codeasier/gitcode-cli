@@ -5,7 +5,7 @@ import sys
 
 import click
 
-from .utils import get_current_git_branch, get_default_git_branch, read_body_file
+from .utils import edit_text, get_current_git_branch, get_default_git_branch, read_body_file
 
 
 def get_body_from_options(body: str | None, body_file: str | None, editor: bool) -> str | None:
@@ -19,7 +19,7 @@ def get_body_from_options(body: str | None, body_file: str | None, editor: bool)
             return sys.stdin.read()
         return read_body_file(body_file)
     if editor:
-        return click.edit()
+        return edit_text()
     return None
 
 

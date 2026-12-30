@@ -1,5 +1,9 @@
 # 本地 GitCode 多账号
 
+直接调用 `auth` 子命令可传 `-h/--hostname gitcode.com`，帮助用 `--help`。登录时 `--git-protocol https|ssh` 设置克隆和新增远端的协议。`--skip-ssh-key`、`--insecure-storage` 明示默认行为：登录不上传密钥，凭据以明文保存。status/token 的 `--no-refresh` 和 logout 的 `--no-revoke` 同样明示默认行为。若已保存两个账号且有生效账号，`gc auth switch` 切换到另一个。
+
+`gc auth setup-git` 修改 **Git 全局配置**，仅对 `https://gitcode.com` 覆盖原有凭据助手。Git 使用时读取 `GC_TOKEN` 或生效的本地凭据，未命名令牌需查询身份。Git 配置不写入令牌。`--force` 允许登录前配置，须带 `--hostname`。修改前先检查现有助手。
+
 默认的 `gc auth login` 保留旧版单 token 离线登录。需要切换 gitcode.com 账号时：
 
 ```console
@@ -21,4 +25,8 @@ gc auth logout --user bob
 - 旧版单 token 配置可直接读取。首次具名登录会保留原 token 为 `@legacy`：`auth switch --legacy` 可显式切回，`auth logout --user @legacy` 可移除。普通 login 只替换这个未命名槽位并选中它；不要用旧版客户端对多账号配置执行登录或登出。
 - 凭据仍以本地私有文件存储，不使用系统钥匙串。更新以原子替换方式写入（POSIX 目录 0700、文件 0600；Windows 使用用户目录 ACL）。并发写入会被拒绝；进程被强制终止后，只有确认没有其他认证写入任务时，才移除空的 `~/.config/gc/.auth-update.lock` 目录。
 
-**OAuth 边界：**GitCode [文档中的授权码交换](https://docs.gitcode.com/docs/apis/oauth/) 要求已注册应用的 client secret；[MCP 服务端](../gitcode/oauth.md) 是单独的机密客户端。CLI 不内置该密钥、不假设支持公共客户端 PKCE 或设备码；未实现 `gc auth login --web`。
+**浏览器辅助登录：**`gc auth login --web` 打开 GitCode 令牌页面。创建 PAT 后，在 CLI 隐藏输入框粘贴。CLI 核验登录名后保存并选中具名账号。`--web` 与 `--with-token` 互斥。
+
+**手动替换：**先取消 `GC_TOKEN`，不传全局 `--token`，再运行 `gc auth refresh`。命令打开 PAT 页面，只接受当前已保存账号的同名新令牌。未命名账号需先用旧令牌查明身份。账号不同或保存期间凭据被并发修改时停止替换。权限范围和有效期在 GitCode 管理；旧令牌不会自动撤销，确认新令牌可用后再单独撤销旧令牌。
+
+**OAuth 边界：**GitCode [文档中的授权码交换](https://docs.gitcode.com/docs/apis/oauth/) 要求已注册应用的 client secret；[MCP 服务端](../gitcode/oauth.md) 是单独的机密客户端。上述两个 CLI 浏览器流程均不执行 OAuth、设备授权或自动续期。

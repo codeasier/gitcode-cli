@@ -13,7 +13,9 @@ from .commands.actions import pr_checks, run, workflow
 from .commands.api import api_command
 from .commands.auth import auth_group
 from .commands.compat import compat_group
+from .commands.config import config_group
 from .commands.discussion import discussion_group
+from .commands.help import help_command, licenses, powershell_completion
 from .commands.issue import issue_group
 from .commands.label import label_group
 from .commands.org import org_group
@@ -94,7 +96,19 @@ set_gc_help(
         ("CORE COMMANDS", ["auth", "issue", "pr", "repo", "release"]),
         ("DISCOVERY AND COMMUNITY COMMANDS", ["search", "label", "org", "discussion"]),
         ("AUTOMATION COMMANDS", ["run", "workflow"]),
-        ("ADDITIONAL COMMANDS", ["api", "compat", "setup", "completion", "version"]),
+        (
+            "ADDITIONAL COMMANDS",
+            [
+                "api",
+                "compat",
+                "completion",
+                "config",
+                "help",
+                "licenses",
+                "setup",
+                "version",
+            ],
+        ),
     ],
     gc_examples=[
         "gc issue create",
@@ -105,6 +119,7 @@ set_gc_help(
     ],
     gc_learn_more=[
         "Use `gc <command> <subcommand> --help` for more information about a command.",
+        "Use `gc help reference` to list commands or `gc help --help` to find help topics.",
     ],
 )
 
@@ -114,6 +129,7 @@ issue_group.short_help = "Manage issues"  # type: ignore[attr-defined]
 pr_group.short_help = "Manage pull requests"  # type: ignore[attr-defined]
 repo_group.short_help = "Manage repositories"  # type: ignore[attr-defined]
 release_group.short_help = "Manage releases"
+config_group.short_help = "Manage configuration for gc"
 compat_group.short_help = "Inspect gc ↔ gh compatibility"  # type: ignore[attr-defined]
 setup_group.short_help = "Configure optional gc integrations"  # type: ignore[attr-defined]
 
@@ -124,15 +140,30 @@ def version_command() -> None:
 
 
 @main.command("completion", short_help="Generate shell completion scripts", help="Generate shell completion scripts.")  # type: ignore[attr-defined]
-@click.argument("shell", type=click.Choice(["bash", "zsh", "fish"]))
-def completion_command(shell: str) -> None:
+@click.option(
+    "-s", "--shell", "shell_option", type=click.Choice(["bash", "zsh", "fish", "powershell"]), help="Shell type."
+)
+@click.argument("shell", required=False, type=click.Choice(["bash", "zsh", "fish", "powershell"]))
+@click.pass_context
+def completion_command(ctx: click.Context, shell: str | None, shell_option: str | None) -> None:
+    if (shell is None) == (shell_option is None):
+        raise click.UsageError("Specify one shell, e.g. gc completion -s zsh.")
+    shell = shell or shell_option
+    assert shell is not None
+    if shell == "powershell":
+        safe_echo(powershell_completion(ctx.find_root()))
+        return
     comp_class = get_completion_class(shell)
     if comp_class is None:
         raise click.ClickException(f"Shell completion not supported for: {shell}")
-    comp = comp_class(main, {}, "gc", "_GC_COMPLETE")
+    prog = "gitcode" if ctx.find_root().info_name == "gitcode" else "gc"
+    comp = comp_class(main, {}, prog, f"_{prog.upper()}_COMPLETE")
     safe_echo(comp.source())
 
 
+main.add_command(config_group)
+main.add_command(help_command)
+main.add_command(licenses)
 main.add_command(auth_group)  # type: ignore[attr-defined]
 main.add_command(issue_group)  # type: ignore[attr-defined]
 pr_group.add_command(pr_checks)  # type: ignore[attr-defined]

@@ -1,5 +1,9 @@
 # Local GitCode accounts
 
+Direct `auth` commands accept `-h/--hostname gitcode.com`; use `--help` for help. Login `--git-protocol https|ssh` sets a preference for clones and new remotes. `--skip-ssh-key` and `--insecure-storage` describe existing behavior: login never uploads keys and storage is plaintext. `--no-refresh` on status/token and `--no-revoke` on logout are also explicit defaults. With two saved accounts and an active one, `gc auth switch` selects the other.
+
+`gc auth setup-git` changes **global Git configuration**, overriding earlier credential helpers for `https://gitcode.com` only. Git obtains `GC_TOKEN` or the active saved credential at use time; unnamed tokens need an identity lookup. No token is recorded in Git config. `--force` allows setup before login and requires `--hostname`. Review existing helpers before changing them.
+
 `gc auth login` retains its single-token, offline behavior. To opt into named accounts on **gitcode.com**, run:
 
 ```console
@@ -21,4 +25,8 @@ At each hidden prompt, enter that account's own personal access token. In automa
 - **Existing configs:** The old single-token config remains readable without migration. The first named login preserves the old credential under the reserved local slot `@legacy`. Use `auth switch --legacy` to select it or `auth logout --user @legacy` to remove it. An ordinary login replaces only this unnamed slot and selects it. Do not run older clients' login/logout against a multi-account config.
 - **Storage:** Credentials remain local plaintext, not keyring entries. Updates atomically replace the existing private file (POSIX directory 0700 / file 0600; user profile ACL on Windows). Concurrent edits are rejected. After a killed writer, remove the empty `~/.config/gc/.auth-update.lock` directory only after confirming that no authentication edit is running.
 
-**OAuth boundary:** GitCode's [documented authorization-code exchange](https://docs.gitcode.com/docs/apis/oauth/) uses a registered client secret. The [confidential MCP server](../gitcode/oauth.md) has a separate flow. The CLI does not ship a client secret or assume GitCode supports public-client PKCE or device codes; `gc auth login --web` is not implemented.
+**Browser-assisted PAT login:** `gc auth login --web` opens GitCode’s token page. Create a PAT there, then paste it into the hidden CLI prompt. The CLI verifies the login and selects the saved named account. `--web` and `--with-token` are mutually exclusive.
+
+**Manual replacement:** Remove `GC_TOKEN` and omit global `--token` before `gc auth refresh`. It opens the PAT page and accepts a replacement only for the same active saved login. An unnamed account requires verifying its old token first. A different login or a concurrent credential change stops the replacement. Manage scope and expiry on GitCode; verify the new token before separately revoking the old one, which remains valid until revoked or expired.
+
+**OAuth boundary:** GitCode's [documented authorization-code exchange](https://docs.gitcode.com/docs/apis/oauth/) uses a registered client secret. The [confidential MCP server](../gitcode/oauth.md) has a separate flow. Neither browser-assisted CLI command performs OAuth, device authorization or automatic token renewal.

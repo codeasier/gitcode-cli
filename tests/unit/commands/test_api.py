@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 from inspect import signature
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from click.testing import CliRunner
 
-from gitcode_cli import rest_api
+from gitcode_cli import api_cache, rest_api
 from gitcode_cli.cli import main
 from gitcode_cli.commands import api
 
@@ -19,7 +22,7 @@ TOKEN = "synthetic-test-only-token"
 
 @pytest.fixture
 def call(monkeypatch, tmp_config_dir):
-    monkeypatch.setitem(main.commands, "api", api.api_command)
+    assert main.commands["api"] is api.api_command
     requests = []
 
     def invoke(args, replies=(), *, token=TOKEN, stdin=None, repo=None, separate_stderr=False):
@@ -42,6 +45,276 @@ def call(monkeypatch, tmp_config_dir):
         return CliRunner(**opts).invoke(main, [*root, "api", *args], input=stdin, env={"GC_TOKEN": token})
 
     return invoke, requests
+
+
+def test_cache_private_identity_and_real_entrypoint(call, tmp_config_dir):
+    invoke, requests = call
+    args = ["repos/o/r?page=1", "--cache", "1h30m"]
+    response = httpx.Response(200, json={"value": "original"})
+    assert invoke(args, [response]).exit_code == 0 and len(requests) == 1
+    result = invoke([*args, "-t", "{{.value}}"])
+    assert result.exit_code == 0 and result.output == "original\n" and not requests
+    directory = tmp_config_dir / "cache" / "api"
+    (file,) = directory.iterdir()
+    assert re.fullmatch(r"[a-f0-9]{64}\.json", file.name)
+    if os.name == "posix":
+        assert directory.stat().st_mode & 0o777 == 0o700 and file.stat().st_mode & 0o777 == 0o600
+    assert all(value not in file.read_text() for value in (TOKEN, "repos/o/r", "page=1"))
+    for options, token in [
+        (args, "other-credential"),
+        (args, ""),
+        (["repos/o/r?page=2", "--cache", "1h"], TOKEN),
+        (["repos/o/other?page=1", "--cache", "1h"], TOKEN),
+        ([*args, "--api-version", "v8"], TOKEN),
+        ([*args, "-H", "Accept: application/vnd.test+json"], TOKEN),
+        ([args[0]], TOKEN),
+    ]:
+        result = invoke(options, [httpx.Response(200, json={"value": "fresh"})], token=token)
+        assert result.exit_code == 0 and "fresh" in result.output and len(requests) == 1
+    assert "original" in invoke(args).output and not requests
+
+
+def test_cache_expiry_and_corruption(call, monkeypatch):
+    invoke, requests = call
+    now = 100.0
+    monkeypatch.setattr(api_cache, "time", SimpleNamespace(time=lambda: now))
+    args = ["items", "--cache", "30s"]
+    assert invoke(args, [httpx.Response(200, json=[1], headers={"Cache-Control": "max-age=5"})]).exit_code == 0
+    now += 5
+    assert invoke(args, [httpx.Response(200, json=[2])]).exit_code == 0 and requests
+    now += 1
+    assert invoke(["items", "--cache", "500ms"], [httpx.Response(200, json=[3])]).exit_code == 0 and requests
+    now += 1
+    assert invoke(args, [httpx.Response(200, json=[4])]).exit_code == 0 and requests
+    (file,) = api_cache.cache_dir().iterdir()
+    file.write_text("broken")
+    assert invoke(args, [httpx.Response(200, json=[5])]).exit_code == 0 and requests
+    assert json.loads(invoke(args).output) == [5] and not requests
+
+
+def test_main_config_clear_cache_removes_real_api_entry(call):
+    invoke, requests = call
+    args = ["repos/o/r", "--cache", "10m"]
+    assert invoke(args, [httpx.Response(200, json={"n": 1})]).exit_code == 0
+    assert json.loads(invoke(args).output) == {"n": 1} and not requests
+    extra = api_cache.cache_dir() / "unmanaged.txt"
+    extra.write_text("keep")
+    result = CliRunner().invoke(main, ["config", "clear-cache"], env={"GC_TOKEN": TOKEN})
+    assert result.exit_code == 0 and "Removed 1" in result.output
+    assert list(api_cache.cache_dir().iterdir()) == [extra]
+    result = invoke(args, [httpx.Response(200, json={"n": 2})])
+    assert json.loads(result.output) == {"n": 2} and len(requests) == 1
+
+
+@pytest.mark.parametrize(
+    "args,headers,body",
+    [
+        (["user"], {}, {"name": "private"}),
+        (["repos/o/r/contents/readme"], {}, {}),
+        (["items?q=password"], {}, {}),
+        (["items", "-H", "If-None-Match: private"], {}, {}),
+        (["items"], {"Cache-Control": "no-store"}, {}),
+        (["items"], {"Cache-Control": "private"}, {}),
+        (["items"], {"Set-Cookie": "private"}, {}),
+        (["items"], {}, {"auth": [{"secret": "private"}]}),
+        (["items"], {}, {"x": TOKEN}),
+        (["repos/o/r"], {}, {"private": True, "name": "private-project"}),
+        (["items"], {}, [{"visibility": "internal"}]),
+        (["items", "--paginate"], {}, []),
+    ],
+)
+def test_cache_sensitive_and_conditional_reads_bypass_disk(call, args, headers, body):
+    invoke, requests = call
+    result = invoke([*args, "--cache", "1h"], [httpx.Response(200, headers=headers, json=body)])
+    assert result.exit_code == 0 and requests and not list(api_cache.cache_dir().glob("*"))
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--cache", "0s"],
+        ["--cache", "-1s"],
+        ["--cache", "1"],
+        ["--cache", "1hr"],
+        ["--cache", "1h", "-X", "HEAD"],
+        ["--cache", "1h", "-f", "name=x"],
+        ["--cache", "1h", "-X", "DELETE"],
+        ["--cache", "1h", "-H", "Authorization: private"],
+        ["--cache", "1h", "-X", "GET", "-f", f"name={TOKEN}"],
+    ],
+)
+def test_invalid_cache_never_connects(call, args):
+    invoke, requests = call
+    result = invoke(["items", *args])
+    assert result.exit_code and not requests and TOKEN not in result.output
+    assert not api_cache.cache_dir().exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX link and directory modes")
+def test_cache_refuses_link_and_public_directory(call, tmp_path, tmp_config_dir):
+    invoke, requests = call
+    outside = tmp_path / "outside"
+    outside.mkdir(mode=0o700)
+    parent = tmp_config_dir / "cache"
+    parent.symlink_to(outside, target_is_directory=True)
+    args = ["items", "--cache", "1m"]
+    assert invoke(args, [httpx.Response(200, json=[])]).exit_code == 0 and requests
+    assert not list(outside.iterdir())
+    parent.unlink()
+    parent.mkdir(mode=0o700)
+    api_cache.cache_dir().mkdir()
+    api_cache.cache_dir().chmod(0o755)
+    assert invoke(args, [httpx.Response(200, json=[])]).exit_code == 0 and requests
+    assert not list(api_cache.cache_dir().iterdir())
+
+
+@pytest.mark.parametrize("escape", ["\x1b]52;c;abc\a", "\x1b[2J", "\x1b[8m", "\x1b[13m", "\x9b31m", "\r"])
+def test_allow_escapes_blocks_unsafe_controls(call, escape):
+    invoke, _ = call
+    result = invoke(
+        ["items", "-t", "{{.s}}", "--allow-escape-sequences"], [httpx.Response(200, json={"s": escape + "text"})]
+    )
+    assert result.exit_code == 0 and escape not in result.output and "text" in result.output
+
+
+def test_ansi_styles_only_for_opted_in_filters(call, monkeypatch):
+    invoke, _ = call
+    monkeypatch.setattr(api.shutil, "which", lambda _: "jq")
+    monkeypatch.setattr(api, "_jq", lambda _exe, _query, data: [data["s"]])
+    style = "\x1b[1;31mred"
+
+    def output(options):
+        result = invoke(["items", *options], [httpx.Response(200, json={"s": style})])
+        assert result.exit_code == 0, result.output
+        return result.output
+
+    assert "\x1b" not in output(["--allow-escape-sequences"])
+    for args in (["-t", "{{.s}}"], ["-q", ".s"]):
+        assert "\x1b" not in output(args)
+        assert output([*args, "--allow-escape-sequences"]) == style + "\x1b[0m\n"
+
+
+def test_typed_placeholders_nested_json_and_literal_fields(call, monkeypatch, tmp_path):
+    invoke, requests = call
+    monkeypatch.setattr(api, "get_current_git_branch", lambda: "topic/a&b")
+    path = tmp_path / "body.txt"
+    path.write_text("文件\n", encoding="utf-8")
+    result = invoke(
+        [
+            "repos/{owner}/{repo}?ref={branch}",
+            "-F",
+            "meta[source]={owner}/{repo}:{branch}",
+            "-F",
+            f"meta[body]=@{path}",
+            "-F",
+            "meta[stdin]=@-",
+            "-f",
+            "literal={branch}",
+            "-F",
+            "meta[ids][]=1",
+            "-F",
+            "meta[ids][]=null",
+            "-f",
+            "labels[]",
+        ],
+        [httpx.Response(201, json={"ok": True})],
+        repo="o/r",
+        stdin="false",
+    )
+    assert result.exit_code == 0, result.output
+    assert requests[0].method == "POST" and dict(requests[0].url.params) == {"ref": "topic/a&b"}
+    assert json.loads(requests[0].content) == {
+        "meta": {"source": "o/r:topic/a&b", "body": "文件\n", "stdin": "false", "ids": [1, None]},
+        "literal": "{branch}",
+        "labels": [],
+    }
+
+
+def test_fixed_host_and_verbose_safe_template(call, monkeypatch):
+    invoke, requests = call
+    monkeypatch.setattr(api, "get_current_git_branch", lambda: "feature")
+    data = [{"user": {"name": TOKEN}, "password": "sensitive"}, {"user": {"name": "\x1b[31m"}}]
+    result = invoke(
+        [
+            "branches/{branch}",
+            "--hostname",
+            "gitcode.com",
+            "--verbose",
+            "-X",
+            "GET",
+            "-F",
+            "ref={owner}/{repo}",
+            "-f",
+            "q=private-query",
+            "-t",
+            r'{{range .}}{{.user.name}}:{{.password}}{{"\n"}}{{end}}',
+        ],
+        [httpx.Response(200, json=data, headers={"Set-Cookie": "private-cookie"})],
+        repo="o/r",
+        separate_stderr=True,
+    )
+    assert result.exit_code == 0, result.output
+    assert requests[0].url.host == "api.gitcode.com" and requests[0].url.path.endswith("/branches/feature")
+    assert requests[0].url.params["ref"] == "o/r"
+    assert result.stderr == "GET api.gitcode.com -> HTTP 200\n"
+    assert "[REDACTED]:[REDACTED]" in result.stdout and "\\u001b" in result.stdout
+    assert all(secret not in result.stdout for secret in (TOKEN, "sensitive", "\x1b"))
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--hostname", TOKEN, "--hostname", "api.gitcode.com"],
+        ["--hostname", "api.gitcode.com:443"],
+        ["--input", f"missing/{TOKEN}"],
+        ["-F", f"x=@missing/{TOKEN}"],
+        ["-X", "GET", "-F", "x=@-"],
+        ["-F", "x=@-", "-F", "y=@-"],
+        ["-F", "x=@-"],
+        ["-F", "x[token][]=other"],
+        ["-F", "meta[_method]=DELETE"],
+        ["-F", "x[]=1", "-F", "x[a]=2"],
+        ["-F", "x=1", "-F", "x[]=2"],
+        ["-F", "x[]", "-F", "x[]=2"],
+        ["-F", "x[foo]=1", "-F", "x[foo]=2"],
+        ["-F", "x[][foo]=1"],
+        ["-F", "x[foo]=1", "--input", "-"],
+        ["-F", "x={branch}"],
+        ["-t", "{{bad syntax}}"],
+        ["-t", "\x1b[31m"],
+        ["-t", "{{.name}}", "--silent"],
+        ["-t", "{{.name}}", "-q", "."],
+    ],
+)
+def test_api_compat_rejections_before_request(call, args, monkeypatch):
+    invoke, requests = call
+    monkeypatch.setattr(api, "get_current_git_branch", lambda: "HEAD")
+    result = invoke(["items", *args], stdin=TOKEN)
+    assert result.exit_code and not requests and TOKEN not in result.output and result.output
+
+
+def test_api_file_field_limits_and_encoding(call, monkeypatch, tmp_path):
+    from gitcode_cli import api_fields
+
+    invoke, requests = call
+    path = tmp_path / "field"
+    monkeypatch.setattr(api_fields, "MAX_BYTES", 5)
+    for value in (b"\xff", b"abc", TOKEN.encode()):
+        path.write_bytes(value)
+        result = invoke(["items", "-F", f"x=@{path}", "-F", f"y=@{path}"])
+        assert result.exit_code and not requests and TOKEN not in result.output and result.output
+
+
+def test_api_template_output_limit_after_write(call, monkeypatch):
+    invoke, requests = call
+    monkeypatch.setattr(api, "MAX_BYTES", 20)
+    result = invoke(
+        ["items", "-X", "POST", "-t", "{{.x}}{{.x}}"],
+        [httpx.Response(201, json={"x": "sensitive-data"})],
+        separate_stderr=True,
+    )
+    assert result.exit_code and len(requests) == 1 and not result.stdout
+    assert "write request succeeded" in result.stderr and "sensitive-data" not in result.stderr
 
 
 def test_get_version_placeholders_and_headers(call):

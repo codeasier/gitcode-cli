@@ -21,6 +21,10 @@ Use no credentials in request fields. An accepted or uncertain write is not
 retried; verify the remote state before deciding to send it again. `--jq`
 requires the jq executable on PATH.
 
+`--hostname` accepts only `gitcode.com` or `api.gitcode.com` and leaves the origin fixed. Endpoint paths and `-F` expand `{branch}` from the checkout; use a query field for a branch containing `/`. With `--input`, additional fields become flat query parameters. JSON body fields support `key[subkey]=value`, repeated `key[]=value` and `key[]` for an empty array. Typed `-F` can read UTF-8 `@file` or `@-` in bodies; use `-f` for literal strings.
+
+`--cache 10m` opts eligible single GETs into private local storage. Sensitive, conditional and paginated reads bypass storage. Cached data may be stale; omit caching for verification and use `gc config clear-cache` to remove managed responses. `--verbose` reports method, fixed host and page statuses on stderr. `--allow-escape-sequences` permits limited ANSI styling in jq/template strings; JSON remains escaped.
+
 
 ## Paginate the v8 workflow run list
 

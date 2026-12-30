@@ -133,10 +133,9 @@ def render_markdown_report() -> str:
     grand = {"implemented": 0, "pending": 0, "unsupported": 0, "not_in_cli": 0}
     for group in groups:
         bucket = counts.get(group, {})
-        impl = bucket.get("implemented", 0)
-        pend = bucket.get("pending", 0)
-        unsup = bucket.get("unsupported", 0)
-        ninc = bucket.get("not_in_cli", 0)
+        impl, pend, unsup, ninc = (
+            bucket.get(f"{status}_flag", 0) + bucket.get(f"{status}_subcommand", 0) for status in grand
+        )
         total = impl + pend + unsup + ninc
         lines.append(f"| {group} | {impl} | {pend} | {unsup} | {ninc} | {total} |")
         for k, v in (("implemented", impl), ("pending", pend), ("unsupported", unsup), ("not_in_cli", ninc)):

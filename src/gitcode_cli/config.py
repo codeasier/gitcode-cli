@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import stat
 import tempfile
 from collections.abc import Iterator
@@ -150,8 +151,8 @@ class Accounts:
 
 
 @contextmanager
-def edit_accounts() -> Iterator[Accounts]:
-    """Serialize read/modify/replace so a concurrent login cannot undo logout."""
+def edit_config() -> Iterator[dict]:
+    """Serialize settings and account changes through the same private file lock."""
     _check_storage_links()
     lock = CONFIG_DIR / ".auth-update.lock"
     try:
@@ -163,12 +164,92 @@ def edit_accounts() -> Iterator[Accounts]:
         raise ConfigError("Unable to securely update account configuration.") from None
     try:
         data = load_config()
-        accounts = Accounts.from_config(data)
-        yield accounts
-        accounts.update_config(data)
+        yield data
         save_config(data)
     finally:
         lock.rmdir()
+
+
+@contextmanager
+def edit_accounts(*, git_protocol: str | None = None) -> Iterator[Accounts]:
+    with edit_config() as data:
+        accounts = Accounts.from_config(data)
+        yield accounts
+        accounts.update_config(data)
+        if git_protocol is not None:
+            set_setting(data, "git_protocol", git_protocol, host=True)
+
+
+# Never enumerate the raw config: it also contains authentication material.
+SETTINGS = {
+    "git_protocol": ("https", "ssh"),
+    "prompt": ("enabled", "disabled"),
+    "editor": ("",),
+    "browser": ("",),
+}
+_PROGRAM_FLAGS = {"editor": {"--wait", "-w"}, "browser": {"--new-window", "--new-tab"}}
+
+
+def program_args(key: str, value: str) -> list[str]:
+    """Parse a trusted program name/path and optional flag, never a shell command."""
+    if not value:
+        return []
+    invalid = ConfigError(f"Invalid {key} program. See `gc config --help`.")
+    if not value.isprintable() or len(value) > 2048:
+        raise invalid
+    try:
+        args = shlex.split(value, posix=os.name != "nt")
+    except ValueError:
+        raise invalid from None
+    if not args or len(args) > 2 or (len(args) == 2 and args[1] not in _PROGRAM_FLAGS[key]):
+        raise invalid
+    if os.name == "nt":
+        args[0] = args[0].strip('"')
+    program = args[0]
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", program) and not Path(program).is_absolute():
+        raise invalid
+    if os.name == "nt" and program.lower().endswith((".bat", ".cmd")):
+        raise invalid
+    return args
+
+
+def _validate_setting(data: dict, key: str, value: object) -> str:
+    if not isinstance(value, str):
+        raise ConfigError(f"Invalid {key} setting.")
+    if key in _PROGRAM_FLAGS and value:
+        program_args(key, value)
+        tokens = [os.getenv("GC_TOKEN"), *Accounts.from_config(data).tokens.values()]
+        if any(token and token in value for token in tokens):
+            raise ConfigError("Refusing a program setting containing credentials.")
+    elif value not in SETTINGS[key]:
+        raise ConfigError(f"Expected {key} to be one of: {', '.join(SETTINGS[key])}.")
+    return value
+
+
+def _settings(data: dict, host: bool) -> dict:
+    values = data.get("gitcode.com" if host else "settings", {})
+    if not isinstance(values, dict):
+        raise ConfigError("Invalid settings configuration.")
+    return values
+
+
+def get_setting(key: str, *, host: bool = True, data: dict | None = None) -> str:
+    if key not in SETTINGS:
+        raise ConfigError("Unknown setting. See `gc config list` for supported keys.")
+    if data is None:
+        data = load_config()
+    value = _settings(data, False).get(key, SETTINGS[key][0])
+    if host:
+        value = _settings(data, True).get(key, value)
+    return _validate_setting(data, key, value)
+
+
+def set_setting(data: dict, key: str, value: str, *, host: bool) -> None:
+    if key not in SETTINGS:
+        raise ConfigError("Unknown setting. See `gc config list` for supported keys.")
+    values = _settings(data, host)
+    values[key] = _validate_setting(data, key, value)
+    data["gitcode.com" if host else "settings"] = values
 
 
 def get_token(explicit_token: str | None = None) -> str:

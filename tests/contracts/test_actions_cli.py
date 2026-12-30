@@ -122,6 +122,156 @@ def test_list(api):
     assert json.loads(result.output)["next_page"] == 2
 
 
+def test_commit_filter_pages_after_complete_scan(api):
+    expect, invoke, _, _ = api
+    rows = [{**RUN, "workflow_run_id": str(i), "head_sha": OTHER if i else SHA} for i in range(100)]
+    filters = {"executor": "alice", "workflow_name": "build"}
+    expect("runs", page(rows, 101), query=q(limit="100", **filters))
+    expect(
+        "runs",
+        page([{**DETAIL, "title": "deploy", "head_branch": "main"}], 101),
+        query=q(page="2", limit="100", **filters),
+    )
+    result = invoke(
+        actions.run,
+        "ls",
+        "-a",
+        "-u",
+        "alice",
+        "--workflow-name",
+        "build",
+        "-c",
+        SHA.upper(),
+        "--page",
+        "2",
+        "-L1",
+        "--json",
+        "workflowDatabaseId,displayTitle,headBranch,attempt,number",
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == [
+        {"workflowDatabaseId": "1", "displayTitle": "deploy", "headBranch": "main", "attempt": 2, "number": 2}
+    ]
+
+
+@pytest.mark.parametrize("bad", [page([RUN, RUN]), page([{**RUN, "head_sha": "abc"}]), page([RUN] * 100, 501)])
+def test_commit_filter_refuses_incomplete_evidence(api, bad):
+    expect, invoke, _, _ = api
+    expect("runs", bad, query=q(limit="100"))
+    result = invoke(actions.run, "list", "-c", SHA)
+    assert isinstance(result.exception, APIError) and not result.output
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("list", "-c", "abc"),
+        ("list", "-u", " "),
+        ("list", "-w1", "--workflow-name", "a"),
+        ("list", "-q", "."),
+        ("view", "111", "--json", "status", "-q", ".", "-t", "x"),
+        ("rerun", "111", "--attempt", "2", "--commit", SHA, "--failed", "-j", "job-a"),
+        ("rerun", "111", "--attempt", "2", "--commit", SHA, "-j", "job-a", "-j", "job-b"),
+    ],
+)
+def test_invalid_actions_options_before_network(api, args):
+    _, invoke, _, calls = api
+    assert invoke(actions.run, *args).exit_code == 2 and not calls
+
+
+@pytest.mark.parametrize(
+    ("status", "code"), [("COMPLETED", 0), ("RUNNING", 0), ("FAILED", 1), ("CANCELED", 1), ("IGNORED", 3)]
+)
+def test_view_exit_uses_same_snapshot_even_if_status_not_selected(api, status, code):
+    expect, invoke, _, _ = api
+    expect("runs/111", {**DETAIL, "status": status})
+    result = invoke(actions.run, "view", "111", "--exit-status", "--json", "databaseId,number,event")
+    assert result.exit_code == code
+    assert json.loads(result.output) == {"databaseId": "111", "number": 2, "event": "MR"}
+
+
+def test_verbose_exit_and_basic_exit(api):
+    expect, invoke, _, _ = api
+    failed = {**DETAIL, "status": "FAILED", "stages": []}
+    expect("runs/111", failed)
+    result = invoke(actions.run, "view", "111", "-v", "--exit-status")
+    assert result.exit_code == 1 and json.loads(result.output)["jobs"] == []
+    expect("runs/111", DETAIL)
+    expect("runs/111/jobs", {"total_count": 0, "jobs": []})
+    expect("runs/111", failed)
+    assert invoke(actions.run, "view", "111", "--exit-status").exit_code == 1
+
+
+def test_format_selected_fields_only(api, monkeypatch):
+    expect, invoke, _, _ = api
+
+    def jq(data, expression):
+        assert data == [{"databaseId": "111"}] and expression == ".[].databaseId"
+        return ["111"]
+
+    monkeypatch.setattr(actions, "apply_jq", jq)
+    expect("runs", page([RUN]), query=q())
+    assert invoke(actions.run, "list", "--json", "databaseId", "-q", ".[].databaseId").output == "111\n"
+    expect("workflows", {"total_count": 1, "workflows": [WORKFLOW]}, query=q())
+    result = invoke(actions.workflow, "ls", "-a", "--json", "name", "-t", "{{range .}}{{.name}}{{end}}")
+    assert result.output == "Build CI"
+    expect("runs/111", {**DETAIL, "workflow_name": "control\x1b[0m"})
+    result = invoke(actions.run, "view", "111", "--json", "workflowName", "-t", "{{.workflowName}}")
+    assert isinstance(result.exception, APIError) and not result.output
+
+
+@pytest.mark.parametrize("scope", [("--failed",), ("-j", "job-a")])
+def test_verified_retry_translates_job_to_execution_only(api, scope):
+    expect, invoke, _, _ = api
+    expect("runs/111", DETAIL)
+    expect("runs/111/jobs", {"total_count": 2, "jobs": [JOB, {"id": "ok", "status": "COMPLETED"}]})
+    expect("runs/111", DETAIL)
+    expect("runs/111/retry", {"success": True}, method="POST", body={"job_run_ids": ["execution-a"]})
+    result = invoke(actions.run, "rerun", "111", "--attempt", "2", "--commit", SHA, *scope)
+    assert json.loads(result.output)["scope"] == ["execution-a"]
+
+
+@pytest.mark.parametrize("job", [{**JOB, "status": "COMPLETED"}, {**JOB, "status": "unknown"}, {**JOB, "exec_id": ""}])
+def test_failed_retry_never_falls_back_to_full_run(api, job):
+    expect, invoke, _, calls = api
+    expect("runs/111", DETAIL)
+    expect("runs/111/jobs", {"total_count": 1, "jobs": [job]})
+    result = invoke(actions.run, "rerun", "111", "--attempt", "2", "--commit", SHA, "--failed")
+    assert isinstance(result.exception, APIError) and all(method == "GET" for method, _ in calls)
+
+
+def test_workflow_ref_short_option_requires_yaml(api):
+    _, invoke, _, calls = api
+    assert invoke(actions.workflow, "view", "ci.yml", "-r", "bad").exit_code == 2
+    assert not calls
+
+
+def test_dispatch_reads_explicit_sources(api, tmp_path):
+    expect, invoke, _, _ = api
+    source = tmp_path / "value"
+    source.write_text("hello", encoding="utf-8")
+    for args, stdin in [
+        (("--json",), '{"a":"hello","b":"@-","c":"world"}'),
+        (("-F", f"a=@{source}", "-f", "b=@-", "-F", "c=@-"), "world"),
+    ]:
+        expect(
+            "workflows/1/dispatches",
+            {"workflow_id": "1", "workflow_run_id": "111"},
+            method="POST",
+            http=201,
+            body={"ref": "main", "inputs": {"a": "hello", "b": "@-", "c": "world"}},
+        )
+        result = invoke(actions.workflow, "run", "1", "-r", "main", *args, input=stdin)
+        assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("stdin", ['{"x":1}', '{"x":"a","x":"b"}', "[]", "{", '{"":"x"}', "a" * 65537])
+def test_invalid_dispatch_inputs_do_not_write(api, stdin):
+    _, invoke, _, calls = api
+    result = invoke(actions.workflow, "run", "1", "-r", "main", "--json", input=stdin)
+    assert result.exit_code == 2 and not calls
+
+
 def test_run_list_json_is_one_native_page_with_only_selected_fields(api):
     expect, invoke, _, calls = api
     run_id = "123456789012345678901234567890"
@@ -167,7 +317,7 @@ def test_run_list_json_is_one_native_page_with_only_selected_fields(api):
 @pytest.mark.parametrize(
     "bad_args",
     [
-        ["--json", "conclusion"],
+        ["--json", "jobs"],
         ["--json", ""],
         ["--json", "status,"],
         ["--json", "status,status"],
@@ -199,6 +349,47 @@ def test_run_list_json_is_discoverable_in_main_but_not_proxied(monkeypatch, tmp_
     assert result.exit_code == 0 and "--json" in result.output and "databaseId" in result.output
     with pytest.raises(ProxyError, match="refusing to fall back"):
         validate_gitcode_command(["run", "list", "--json", "databaseId"])
+
+
+@pytest.mark.parametrize(
+    ("group", "selector", "incompatible"),
+    [(actions.run, "111", ("--json", "status")), (actions.workflow, "ci.yml", ("--yaml",))],
+)
+def test_actions_web_fallback_is_repository_only(api, monkeypatch, group, selector, incompatible):
+    _, invoke, _, calls = api
+    browser = MagicMock()
+    monkeypatch.setattr(actions, "open_in_browser", browser)
+    result = invoke(group, "view", selector, "-w", runner=_split_runner())
+    assert result.exit_code == 0 and not result.stdout
+    assert "repository Actions page" in result.stderr and "detail URL" in result.stderr
+    assert invoke(group, "view", selector, "--web", *incompatible).exit_code == 2
+    assert invoke(group, "view", selector, "--web", "-R", "another/repo").exit_code == 2
+    browser.assert_called_once_with("https://gitcode.com/o/r/actions")
+    assert not calls
+
+
+def test_run_list_gh_fields_do_not_guess_conclusion_dates_or_links(api):
+    expect, invoke, _, _ = api
+    fields = (
+        "attempt,conclusion,createdAt,databaseId,displayTitle,event,headBranch,headSha,name,number,"
+        "startedAt,status,updatedAt,url,workflowDatabaseId,workflowName"
+    )
+    row = {**RUN, "title": "push build", "conclusion": "success", "url": "untrusted", "start_time": 1704067200}
+    expect("runs", page([row]), query=q())
+    result = invoke(actions.run, "list", "--json", fields)
+    assert result.exit_code == 0, result.exception
+    item = json.loads(result.output)[0]
+    assert list(item) == fields.split(",")
+    assert item["name"] == item["workflowName"] == "build"
+    assert item["displayTitle"] == "push build" and item["startedAt"] == "2024-01-01T00:00:00Z"
+    assert item["status"] == "COMPLETED"
+    assert all(item[k] is None for k in ("conclusion", "createdAt", "updatedAt", "url", "attempt", "headBranch"))
+    expect("runs", page([RUN]), query=q())
+    assert json.loads(invoke(actions.run, "list", "--json", "name,status").output) == [
+        {"name": "build", "status": "COMPLETED"}
+    ]
+    help_text = invoke(actions.run, "list", "--help").output
+    assert "are null" in help_text and all(key in help_text for key in fields.split(","))
 
 
 def test_view_run_jobs_and_step_window(api):
@@ -1042,7 +1233,7 @@ def test_projected_no_rows_distinguishes_empty_from_unknown(api, mode, outcome):
 @pytest.mark.parametrize(
     "args",
     [
-        ["--json", "bucket"],
+        ["--json", "unknownField"],
         ["--json", ""],
         ["--json", "state,"],
         ["--json", "state,state"],
@@ -1071,3 +1262,204 @@ def test_project_latest_per_workflow_and_only_selected_fields(api):
         {"workflow": "lint", "state": "RUNNING"},
     ]
     assert calls == [("GET", "runs"), ("GET", "runs/111"), ("GET", "runs/222")]
+
+
+@pytest.mark.parametrize("created", ["2024-01-01", ">=2024-01-01", "2023-12-31..2024-01-01", "2024-01-01..*"])
+def test_created_utc_before_pagination(api, created):
+    expect, invoke, _, _ = api
+    expect(
+        "runs",
+        page(
+            [
+                {**RUN, "workflow_run_id": "old", "start_time": 1703980000},
+                {**RUN, "start_time": 1704067200123},
+                {**RUN, "workflow_run_id": "wrong-sha", "head_sha": OTHER, "start_time": 1704067200},
+            ]
+        ),
+        query=q(limit="100"),
+    )
+    result = invoke(actions.run, "list", "--created", created, "-c", SHA, "-L1", "--json", "databaseId,startedAt")
+    assert result.exit_code == 0, result.exception
+    assert json.loads(result.output) == [{"databaseId": "111", "startedAt": "2024-01-01T00:00:00.123000Z"}]
+
+
+def test_created_rejects_invalid_and_unverifiable_dates(api):
+    expect, invoke, _, calls = api
+    assert invoke(actions.run, "list", "--created", "2023-02-29").exit_code == 2
+    assert not calls
+    expect("runs", page([RUN]), query=q(limit="100"))
+    result = invoke(actions.run, "list", "--created", "2024-01-01")
+    assert isinstance(result.exception, APIError) and not result.output
+
+
+@pytest.mark.parametrize("one_job", [True, False])
+def test_failed_log_pages_are_bounded_and_rechecked(api, one_job):
+    expect, invoke, _, calls = api
+    job = {**JOB, "steps": [*JOB["steps"], {"id": "skip", "name": "ok", "status": "COMPLETED"}]}
+    expect("runs/111", DETAIL)
+    if one_job:
+        expect("runs/111/jobs/job-a", job)
+    else:
+        expect("runs/111/jobs", {"total_count": 1, "jobs": [job]})
+    expect(
+        "runs/111/jobs/job-a/logs",
+        {"log": SYNTHETIC, "has_more": True, "start_offset": 3, "end_offset": 8},
+        method="POST",
+        body={"step_id": "step-a", "offset": 0, "limit": 5, "sort": "desc"},
+    )
+    expect("runs/111", DETAIL)
+    args = ("-j", "job-a") if one_job else ()
+    result = invoke(actions.run, "view", "111", "--log-failed", "-L5", "--sort", "desc", *args)
+    assert result.exit_code == 0, result.exception
+    logs = json.loads(result.output)["failed_logs"]
+    assert len(logs) == 1 and logs[0]["next_offset"] == 3 and logs[0]["log"] == "[REDACTED]"
+    assert len(calls) == 4
+
+
+def test_failed_log_limit_or_changed_attempt_never_emits_partial_logs(api):
+    expect, invoke, _, _ = api
+    expect("runs/111", DETAIL)
+    steps = [{**JOB["steps"][0], "id": str(i)} for i in range(17)]
+    expect("runs/111/jobs", {"total_count": 1, "jobs": [{**JOB, "steps": steps}]})
+    result = invoke(actions.run, "view", "111", "--log-failed")
+    assert isinstance(result.exception, APIError) and not result.output
+    expect("runs/111", DETAIL)
+    expect("runs/111/jobs", {"total_count": 1, "jobs": [JOB]})
+    expect(
+        "runs/111/jobs/job-a/logs",
+        {"log": "private", "has_more": False, "start_offset": 0, "end_offset": 1},
+        method="POST",
+        body={"step_id": "step-a", "offset": 0, "limit": 20, "sort": "asc"},
+    )
+    expect("runs/111", {**DETAIL, "attempt": 3})
+    result = invoke(actions.run, "view", "111", "--log-failed")
+    assert isinstance(result.exception, APIError) and not result.output
+
+
+def test_checks_extended_projection_and_required_gate(api):
+    expect, invoke, v5, _ = api
+    v5.get.return_value = PR
+    for _ in range(2):
+        expect("runs", page([RUN]), query=checkq())
+        expect("runs/111", {**DETAIL, "title": "test", "start_time": 1704067200, "end_time": 1704067201000})
+    result = invoke(
+        actions.pr_checks, "https://gitcode.com/o/r/pulls/42", "--json", "name,bucket,description,startedAt,completedAt"
+    )
+    assert result.exit_code == 0, result.exception
+    assert json.loads(result.output) == [
+        {
+            "name": "build",
+            "bucket": "pass",
+            "description": "test",
+            "startedAt": "2024-01-01T00:00:00Z",
+            "completedAt": "2024-01-01T00:00:01Z",
+        }
+    ]
+    for _ in range(2):
+        expect("runs", page([RUN]), query=checkq())
+        expect("runs/111", DETAIL)
+    result = invoke(actions.pr_checks, "42", "--required", "--json", "name,workflow,bucket")
+    assert json.loads(result.output) == [{"name": "GitCode CI gate", "workflow": None, "bucket": "pass"}]
+
+
+def test_checks_watch_progress_and_final_template(api):
+    expect, invoke, v5, _ = api
+    v5.get.return_value = PR
+    for status in ("RUNNING", "COMPLETED", "COMPLETED"):
+        expect("runs", page([RUN]), query=checkq())
+        expect("runs/111", {**DETAIL, "status": status})
+    result = invoke(
+        actions.pr_checks,
+        "42",
+        "--watch",
+        "-i1",
+        "--timeout",
+        "5",
+        "--json",
+        "bucket",
+        "-t",
+        "{{range .}}{{.bucket}}{{end}}",
+        runner=_split_runner(),
+    )
+    assert result.exit_code == 0 and result.stdout == "pass" and "pending" in result.stderr
+    assert v5.get.call_count == 4
+
+
+def test_checks_watch_fail_fast_with_pending(api):
+    expect, invoke, v5, _ = api
+    v5.get.return_value = PR
+    other = {**RUN, "workflow_id": "8", "workflow_run_id": "222", "status": "RUNNING"}
+    expect("runs", page([RUN, other]), query=checkq())
+    expect("runs/111", {**DETAIL, "status": "FAILED"})
+    expect("runs/222", {**other, "attempt": 1})
+    result = invoke(actions.pr_checks, "42", "--watch", "--fail-fast", "--json", "bucket", runner=_split_runner())
+    assert result.exit_code == 1 and json.loads(result.stdout) == [{"bucket": "fail"}, {"bucket": "pending"}]
+
+
+def test_checks_watch_waits_for_remaining_jobs_without_fail_fast(api, monkeypatch):
+    expect, invoke, v5, _ = api
+    v5.get.return_value = PR
+    for status in ("RUNNING", "COMPLETED"):
+        other = {**RUN, "workflow_id": "8", "workflow_run_id": "222", "status": status}
+        expect("runs", page([RUN, other]), query=checkq())
+        expect("runs/111", {**DETAIL, "status": "FAILED"})
+        expect("runs/222", {**other, "attempt": 1})
+    query = MagicMock(return_value=["fail", "pass"])
+    monkeypatch.setattr(actions, "apply_jq", query)
+    result = invoke(
+        actions.pr_checks,
+        "42",
+        "--watch",
+        "-i1",
+        "--timeout",
+        "4",
+        "--json",
+        "bucket",
+        "-q",
+        ".[].bucket",
+        runner=_split_runner(),
+    )
+    assert result.exit_code == 1 and result.stdout == "fail\npass\n"
+    query.assert_called_once_with([{"bucket": "fail"}, {"bucket": "pass"}], ".[].bucket")
+
+
+def test_checks_required_never_labels_optional_workflows_as_required(api):
+    expect, invoke, v5, _ = api
+    v5.get.return_value = {
+        **PR,
+        "mergeable_state": {"merge_request_switch": {"only_allow_merge_if_pipeline_succeeds": False}},
+    }
+    expect("runs", page([RUN]), query=checkq())
+    expect("runs/111", {**DETAIL, "status": "FAILED"})
+    result = invoke(actions.pr_checks, "42", "--required", "--json", "workflow", runner=_split_runner())
+    assert result.exit_code == 3 and not result.stdout and "individual requirements" in result.stderr
+
+
+def test_checks_watch_head_change_and_timeout(api):
+    expect, invoke, v5, _ = api
+    changed = {**PR, "head": {"sha": OTHER}}
+    v5.get.side_effect = [PR, PR, changed, changed, PR, PR]
+    for sha in (SHA, OTHER, SHA):
+        expect("runs", page([{**RUN, "head_sha": sha}]), query=checkq())
+        expect("runs/111", {**DETAIL, "head_sha": sha, "status": "RUNNING"})
+    result = invoke(actions.pr_checks, "42", "--watch", "-i1", "--timeout", "5", runner=_split_runner())
+    assert "head changed" in str(result.exception) and not result.stdout
+    result = invoke(actions.pr_checks, "42", "--watch", "--timeout", "1", runner=_split_runner())
+    assert "timed out" in str(result.exception) and not result.stdout
+
+
+def test_checks_target_resolution_and_web(api, monkeypatch):
+    _, invoke, v5, calls = api
+    browser = MagicMock()
+    monkeypatch.setattr(actions, "open_in_browser", browser)
+    monkeypatch.setattr(actions, "resolve_pr_identifier_or_current_branch", lambda arg: arg or "topic")
+    client = MagicMock()
+    client.get.return_value = [{"number": 42, "head": {"ref": "topic"}}]
+    monkeypatch.setattr(AppContext, "client", lambda _: client)
+    assert invoke(actions.pr_checks, "-w").exit_code == 0
+    browser.assert_called_once_with("https://gitcode.com/o/r/pulls/42")
+    client.get.return_value *= 2
+    assert isinstance(invoke(actions.pr_checks, "topic", "-w").exception, APIError)
+    for args in [("--fail-fast",), ("-i1",), ("--web", "--watch"), ("--timeout", "5")]:
+        assert invoke(actions.pr_checks, "42", *args).exit_code == 2
+    assert not calls and not v5.get.called

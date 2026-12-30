@@ -6,14 +6,18 @@ import hashlib
 import json
 import re
 import time
+from contextlib import ExitStack
 from datetime import datetime
+from fnmatch import fnmatchcase
 from pathlib import Path
+from tempfile import TemporaryFile
 from typing import Any
 
 from ..actions_artifact_zip import MAX_ZIP_BYTES, preflight_output, verified_output
 from ..actions_client import segment
 from ..errors import APIError
 from .actions import MAX_PAGE, SHA_RE, ActionsService, nonnegative, pick
+from .actions_extract import extract, extraction_destination
 
 _FIELDS = (
     "id",
@@ -174,6 +178,59 @@ class ActionsArtifactService:
         if item["id"] != artifact_id or item["name"] != listed["name"] or observed != _integrity(listed):
             raise APIError("Artifact list and detail disagree; no archive was installed.")
         return observed
+
+    def _batch(self, run: dict, names: tuple[str, ...], patterns: tuple[str, ...]) -> tuple[list[dict], dict]:
+        selected = []
+        seen = {}
+        total = None
+        for page in range(1, _MAX_SCAN_PAGES + 1):
+            result = self._page(run, page, MAX_PAGE)
+            if total is None:
+                total = result["total_count"]
+            if total != result["total_count"] or result["total_count"] > _MAX_SCAN_PAGES * MAX_PAGE:
+                raise APIError("Artifact inventory changed or exceeded 2000 entries.")
+            for row in result["artifacts"]:
+                if row["id"] in seen:
+                    raise APIError("Repeated artifact ID in batch.")
+                seen[row["id"]] = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).digest()
+                name = row["name"]
+                if (not names and not patterns) or name in names or any(fnmatchcase(name, p) for p in patterns):
+                    if len(selected) >= 20 or len(name) > 1024 or not name.isprintable():
+                        raise APIError("Select at most 20 artifacts with printable names.")
+                    selected.append(row)
+            if result["next_page"] is None:
+                break
+        found = {row["name"] for row in selected}
+        if not selected or len(found) != len(selected) or set(names) - found:
+            raise APIError("Missing or ambiguous artifact names in batch.")
+        if sum(_integrity(row)[0] for row in selected) > MAX_ZIP_BYTES:
+            raise APIError("Artifact batch exceeds 512 MiB.")
+        return selected, seen
+
+    def download_batch(
+        self, run_id: str, attempt: int, commit: str, directory: Path, names: tuple[str, ...], patterns: tuple[str, ...]
+    ) -> dict:
+        if attempt != 1 or not SHA_RE.fullmatch(commit):
+            raise APIError("Batch extraction requires attempt 1 and a full commit SHA.")
+        selectors = names + patterns
+        if len(selectors) > 20 or any(not s.strip() or len(s) > 1024 or not s.isprintable() for s in selectors):
+            raise APIError("Specify at most 20 nonempty printable artifact selectors.")
+        with extraction_destination(directory) as parent, ExitStack() as stack:
+            run = self._pin(run_id, attempt, commit)
+            items, inventory = self._batch(run, names, patterns)
+            archives = []
+            for item in items:
+                size, digest = self._detail(run, item["id"], item)
+                self._repin(run)
+                stream = stack.enter_context(TemporaryFile())
+                self.svc.client.artifact_zip(self.svc.owner, self.svc.repo, item["id"], stream, size, digest)
+                self._detail(run, item["id"], item)
+                archives.append((item["name"], stream))
+            if inventory != self._batch(run, names, patterns)[1]:
+                raise APIError("Artifact inventory changed before extraction.")
+            self._repin(run)
+            count = extract(parent, directory, archives, separate=len(items) != 1 or not names)
+        return {"run": run, "artifacts": items, "directory": str(directory), "entries": count}
 
     def download(
         self, run_id: str, artifact_id: str | None, attempt: int, commit: str, output: Path, *, name: str | None = None

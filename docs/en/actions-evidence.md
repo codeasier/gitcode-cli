@@ -35,6 +35,7 @@ gc run view RUN_ID -R owner/repo --job JOB_ID --log --step STEP_ID --attempt 2 -
   otherwise ambiguous matches are rejected. The scan defaults to 100 definitions;
   use `--scan-limit` up to 500 when needed. An incomplete scan fails; a completed
   scan is not a transactional snapshot.
+  `workflow view --web` and `run view --web` open the repository Actions page.
 * `--attempt` guards the **current** attempt; the documented detail endpoint has no
   historical-attempt selector. Except for the single-response `--with-steps` snapshot below,
   commit and attempt are checked before and after fetching
@@ -96,9 +97,11 @@ The GitCode run ID (`databaseId`) stays a string, and `event` and `status` keep 
 native values, for example `MR` and `COMPLETED`. A completed run alone does not imply
 success. Missing, empty or non-string fields become `null`; an empty page prints
 `[]`, while a rejected or inconsistent page emits no data. Select each field at most
-once. This mode does not follow later pages, fetch run details, or verify PR head
+once. Without local filters this mode does not follow later pages, fetch run details, or verify PR head
 identity. Omit `--json` for the full page envelope and its `next_page`. This is direct
 `gc`, not the `gh` proxy.
+
+`--commit` (full SHA) and `--created` (UTC start date approximation) scan up to 500 server-filtered runs before paging matches. `--user` selects the executor. `--all` already applies by default to run and workflow lists. See [run fields](run-view-json.md) for additional selections; `jobs` is view-only. Use `run view --log-failed` for one page per failed step (up to 16), optionally with `--job`; `--verbose` aliases `--with-steps`. For downloads see [artifact verification and extraction](actions-artifacts.md).
 
 ## Select PR check fields
 
@@ -107,7 +110,13 @@ To print one row per observed workflow for a PR, use
 Fields come from the existing [run-detail snapshot](https://docs.gitcode.com/docs/apis/get-api-v-8-repos-owner-repo-actions-runs-run-id/):
 `workflow` is its name, `state` is the native run status, and `event` is `MR`.
 Missing or non-string field values are null. These are not individual jobs or required
-checks. There is no `bucket`: a `COMPLETED` run alone does not establish a pass.
+checks. `name` repeats the workflow name, `description` uses the run title and
+`startedAt`/`completedAt` use UTC. Workflow `bucket` maps `COMPLETED` to `pass`,
+`FAILED` to `fail`, `CANCELED` to `cancel`, `IGNORED` to `skipping`, and
+`RUNNING`, `PAUSED` or `SUSPEND` to `pending`. `--required` shows the
+aggregate v5 gate; per-workflow requirements are unavailable. `--watch` polls
+pending results on the same PR head and prints the final snapshot. Add
+`--fail-fast` to stop on failure or cancellation. `--web` opens the PR page.
 The usual exit codes above still apply. Nonzero outcomes are named on stderr, even
 when all displayed runs completed but the v5 gate failed. A complete empty result
 prints `[]` (exit 3); stale, incomplete or inaccessible evidence prints no rows
@@ -152,8 +161,8 @@ gc run watch RUN_ID -R owner/repo --interval 5 --timeout 600 --exit-status
 Watch reads only the [run-detail GET](https://docs.gitcode.com/docs/apis/get-api-v-8-repos-owner-repo-actions-runs-run-id/).
 The first read pins the explicit ID, full head SHA and current attempt. A rerun before that
 first read may already be the current attempt; a change during the watch stops it. Watch
-does not select a run interactively, enumerate jobs/steps, support `--compact`, or route via
-the `gh` proxy.
+requires a run ID and direct `gc`. `--compact` shows up to 100 active, failed or
+canceled steps per update from the same detail response, or indicates missing step data.
 
 Changes between `RUNNING`, `PAUSED` and `SUSPEND` appear on stderr. A recognized terminal
 state produces a single JSON object on stdout with `workflow_run_id`, `head_sha`, `attempt`
@@ -181,13 +190,16 @@ gc run rerun RUN_ID -R owner/repo --commit FULL_SHA --attempt 2
 gc run cancel RUN_ID -R owner/repo --commit FULL_SHA --attempt 2
 ```
 
-* Dispatch needs an explicit branch/tag and a workflow ID or YAML filename. Inputs are literal
-  strings (`name=value`, not shell expansion or files). Dispatch returns the upstream run ID.
-* Writes need an authenticated session. Retry accepts explicit **job-run IDs** from
-  failed jobs, not job IDs, step IDs, or names. It refuses to submit if the job list is
+* Dispatch needs an explicit branch/tag and a workflow ID or YAML filename. Use `-f name=value`
+  for literal strings, `-F name=@file` or `-F name=@-` for UTF-8, or `--json` alone
+  for a stdin object of string inputs (64 KiB limit on file/stdin reads). Dispatch returns the upstream run ID.
+* Writes need an authenticated session. `--job-run-id` takes explicit **job-run IDs** from
+  failed jobs, distinct from job IDs, step IDs and names. It refuses to submit if the job list is
   incomplete or if a unique failed job's `exec_id` and its steps' `job_run_id` values
   do not agree. This conservative identity check may reject records without those fields.
-  Repeat the option to select several. Omitting it requests a rerun of the **entire run**.
+  Repeat the option to select several. Alternatively use `--job` for one verified failed job ID
+  or `--failed` for all verified failed jobs (1–100; dependent jobs are not guaranteed).
+  Omitting all three selectors requests a rerun of the **entire run**.
   The read-before-write commit/attempt guard is not an atomic precondition. GitCode's
   `success: true` acknowledges the request; it is not proof of a new attempt or of passing CI.
   Inspect runs and attempts afterward, especially after an error. Never resubmit automatically.

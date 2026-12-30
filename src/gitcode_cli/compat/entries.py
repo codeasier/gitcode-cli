@@ -519,12 +519,12 @@ ENTRIES: list[CompatEntry] = [
         gc_extension=True,
         proxy_allowed=False,
     ),
-    _e("run list", None, CompatStatus.IMPLEMENTED, "GitCode v8 runs and native states.", proxy_allowed=False),
+    _e("run list", None, CompatStatus.IMPLEMENTED, "GitCode v8 runs.", aliases=("ls",), proxy_allowed=False),
     _e(
         "run list",
         "--json",
         CompatStatus.IMPLEMENTED,
-        "One page: databaseId (string), workflowName, event, headSha, status. Native values; no GitHub conclusion.",
+        "name = workflowName; native status and string IDs. conclusion, createdAt, updatedAt and url are null.",
         proxy_allowed=False,
     ),
     _e(
@@ -538,7 +538,7 @@ ENTRIES: list[CompatEntry] = [
         "run view",
         "--json",
         CompatStatus.IMPLEMENTED,
-        "Current run: attempt, headSha, workflowName, native status; no conclusion, job fields, or history.",
+        "Same fields and nulls as run list plus bounded native jobs and steps from the same current attempt.",
         proxy_allowed=False,
     ),
     _e(
@@ -561,7 +561,13 @@ ENTRIES: list[CompatEntry] = [
         for flag in ("-R/--repo", "-i/--interval", "--exit-status")
     ],
     _e("run watch", "--timeout", CompatStatus.IMPLEMENTED, gc_extension=True, proxy_allowed=False),
-    _e("run watch", "--compact", CompatStatus.NOT_IN_CLI, "No step-level watch.", proxy_allowed=False),
+    _e(
+        "run watch",
+        "--compact",
+        CompatStatus.IMPLEMENTED,
+        "Up to 100 active, failed or canceled steps per pinned run observation; null if unavailable.",
+        proxy_allowed=False,
+    ),
     _e(
         "run rerun",
         None,
@@ -576,7 +582,7 @@ ENTRIES: list[CompatEntry] = [
         "GitCode v8 stop; confirmation, exact-run checks, and same-attempt read-back.",
         proxy_allowed=False,
     ),
-    _e("workflow list", None, CompatStatus.IMPLEMENTED, "GitCode v8 workflow definitions.", proxy_allowed=False),
+    _e("workflow list", None, CompatStatus.IMPLEMENTED, "GitCode definitions.", aliases=("ls",), proxy_allowed=False),
     _e(
         "workflow list",
         "--json",
@@ -588,22 +594,7 @@ ENTRIES: list[CompatEntry] = [
         "workflow view",
         None,
         CompatStatus.IMPLEMENTED,
-        "Default: workflow metadata from a bounded definition-list lookup.",
-        proxy_allowed=False,
-    ),
-    _e(
-        "workflow view",
-        "--yaml",
-        CompatStatus.IMPLEMENTED,
-        "Partial, direct gc only: read the current public registration's path at a pinned GitCode commit; "
-        "not historical workflow registration.",
-        proxy_allowed=False,
-    ),
-    _e(
-        "workflow view",
-        "--ref",
-        CompatStatus.IMPLEMENTED,
-        "Partial, direct gc only: with --yaml, a full nonzero commit SHA-1; no branch or tag.",
+        "Default: workflow metadata by ID, name or filename; optional verified YAML from Contents.",
         proxy_allowed=False,
     ),
     _e(
@@ -624,9 +615,69 @@ ENTRIES: list[CompatEntry] = [
         "run download",
         None,
         CompatStatus.IMPLEMENTED,
-        "First attempt, one exact artifact ID or unique name, verified ZIP to safe POSIX path; no gh routing.",
+        "First attempt and SHA. Save one verified ZIP or extract up to 20 archives into a new POSIX directory.",
         proxy_allowed=False,
     ),
+    *[
+        _e(command, flag, CompatStatus.IMPLEMENTED, note, proxy_allowed=False)
+        for command, flag, note in (
+            ("run list", "-u/--user", "GitCode executor username."),
+            ("run list", "-c/--commit", "Full SHA; at most 500 server-filtered runs before local pagination."),
+            ("run list", "-w/--workflow", "Native workflow ID; use --workflow-name for a name."),
+            ("run list", "-b/--branch", "Branch filter."),
+            ("run list", "-e/--event", "Native MR, Push or Manual."),
+            ("run list", "-s/--status", "Native GitCode status."),
+            ("run view", "-v/--verbose", "Alias of --with-steps; bounded snapshot."),
+            ("run view", "--exit-status", "FAILED/CANCELED exit 1, IGNORED exit 3; active runs exit 0."),
+            ("run view", "-j/--job", "Job ID within an explicit run."),
+            ("run view", "-a/--attempt", "Current attempt guard only."),
+            ("run view", "--log", "One step page; requires --job and --step."),
+            ("run view", "-w/--web", "Opens the repository Actions page with a fallback notice."),
+            ("workflow view", "-w/--web", "Opens the repository Actions page with a fallback notice."),
+            ("run rerun", "--failed", "Retry 1–100 verified failed jobs only; no dependent-job guarantee."),
+            ("run rerun", "-j/--job", "Retry one failed job by native job ID with explicit run, SHA and attempt."),
+            ("run list", "--created", "UTC start date approximation over up to 500 runs; no creation timestamp."),
+            ("run view", "--log-failed", "One bounded page per failed step, at most 16 steps."),
+            ("run download", "-n/--name", "Exact unique names; repeat with --dir."),
+            ("run download", "-D/--dir", "New private directory only; up to 512 MiB and 4096 entries."),
+            ("run download", "-p/--pattern", "Case-sensitive name globs with --dir."),
+            ("workflow view", "-R/--repo", "Select a GitCode repository."),
+            ("workflow view", "-y/--yaml", "Partial, direct gc only: public registration path at a pinned commit."),
+            ("workflow view", "-r/--ref", "Partial, direct gc only: with --yaml, a full nonzero SHA-1 commit."),
+            ("workflow run", "-r/--ref", "Explicit ref required."),
+            ("workflow run", "-f/--raw-field", "Literal string inputs."),
+            ("workflow run", "-F/--field", "String inputs with UTF-8 @file or @- up to 64 KiB each."),
+            ("workflow run", "--json", "JSON object of string inputs on stdin, up to 64 KiB."),
+        )
+    ],
+    _e("run list", "--workflow-name", CompatStatus.IMPLEMENTED, gc_extension=True, proxy_allowed=False),
+    *[
+        _e(command, flag, CompatStatus.IMPLEMENTED, note, proxy_allowed=False)
+        for command in ("run list", "workflow list")
+        for flag, note in (("-a/--all", "No workflow state filter by default."), ("-L/--limit", "Page size 1–100."))
+    ],
+    *[
+        _e(
+            command,
+            flag,
+            CompatStatus.IMPLEMENTED,
+            "Selected --json fields; terminal-safe output.",
+            proxy_allowed=False,
+        )
+        for command in ("run list", "run view", "workflow list")
+        for flag in ("-q/--jq", "-t/--template")
+    ],
+    *[
+        _e(command, None, CompatStatus.NOT_IN_CLI, "No documented GitCode Actions endpoint.", proxy_allowed=False)
+        for command in ("run delete", "workflow enable", "workflow disable", "cache list", "cache delete")
+    ],
+    *[
+        _e(command, flag, CompatStatus.NOT_IN_CLI, note, proxy_allowed=False)
+        for command, flag, note in (
+            ("run cancel", "--force", "GitCode exposes stop only."),
+            ("run rerun", "-d/--debug", "No documented debug option."),
+        )
+    ],
     # --- auth subcommands ---
     _e("auth login", None, CompatStatus.IMPLEMENTED, "Interactive/stdin PAT; opt in to verified named accounts"),
     _e("auth switch", None, CompatStatus.IMPLEMENTED, "Select a saved account or toggle between two accounts"),
@@ -933,9 +984,22 @@ ENTRIES: list[CompatEntry] = [
         "pr checks",
         "--json",
         CompatStatus.IMPLEMENTED,
-        "Observed workflow runs only: workflow, state, event. Native GitCode statuses, not job or required checks.",
+        "Native workflow state, bucket, name, title, event and UTC timestamps. No verified workflow link.",
         proxy_allowed=False,
     ),
+    *[
+        _e("pr checks", flag, CompatStatus.IMPLEMENTED, note, proxy_allowed=False)
+        for flag, note in (
+            ("--required", "Aggregate required v5 CI gate only; no individual requirement data. Display filter only."),
+            ("--watch", "Bounded polling of pending checks on a single PR head."),
+            ("--fail-fast", "Stop on failure or cancellation even when other workflows are pending."),
+            ("-i/--interval", "1–60 seconds in watch mode."),
+            ("-w/--web", "GitCode PR page."),
+            ("-q/--jq", "Selected --json fields only."),
+            ("-t/--template", "Selected --json fields only."),
+        )
+    ],
+    _e("pr checks", "--timeout", CompatStatus.IMPLEMENTED, gc_extension=True, proxy_allowed=False),
     _e("pr lock", None, CompatStatus.NOT_IN_CLI),
     _e("pr revert", None, CompatStatus.NOT_IN_CLI),
     _e("pr unlock", None, CompatStatus.NOT_IN_CLI),

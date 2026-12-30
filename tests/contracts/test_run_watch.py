@@ -148,7 +148,6 @@ def test_http_error_or_redirect_is_not_retried(watch, fast_poll, bad):
     [
         (),
         ("../r7",),
-        ("r7", "--compact"),
         ("r7", "-i0"),
         ("r7", "-i61"),
         ("r7", "--timeout", "0"),
@@ -160,6 +159,43 @@ def test_explicit_id_bounds_and_host_before_io(watch, args):
     invoke, calls = watch
     assert invoke([], run_args=args).exit_code != 0
     assert not calls
+
+
+def test_compact_reports_changed_steps_from_same_pinned_response(watch, fast_poll):
+    invoke, calls = watch
+
+    def snapshot(status, step):
+        steps = [
+            {"id": "done", "name": "not-relevant", "status": "COMPLETED"},
+            {"id": "run", "name": "build " + SYNTHETIC, "status": step, "inputs": "never-export"},
+        ]
+        return {**ROW, "status": status, "stages": [{"jobs": [{"id": "job", "steps": steps}]}]}
+
+    active = snapshot("RUNNING", "RUNNING")
+    result = invoke(
+        [active, active, snapshot("RUNNING", "FAILED"), snapshot("FAILED", "FAILED")], "--compact", "--exit-status"
+    )
+    assert result.exit_code == 1 and len(calls) == 4 and len(fast_poll) == 3
+    assert result.output.count("Run status: RUNNING") == 2
+    assert all(value not in result.output for value in (SYNTHETIC, "never-export", "not-relevant"))
+    assert json.loads(result.output[result.output.index("{") :])["steps"] == [
+        {"job_id": "job", "id": "run", "name": "build [REDACTED]", "status": "FAILED"}
+    ]
+
+
+def test_compact_missing_steps_and_truncation(watch):
+    invoke, _ = watch
+    assert json.loads(invoke([ROW], "--compact").output)["steps"] is None
+    steps = [{"id": str(i), "name": "build", "status": "CANCELED"} for i in range(101)]
+    row = {**ROW, "stages": [{"jobs": [{"id": "job", "steps": steps}]}]}
+    output = json.loads(invoke([row], "--compact").output)
+    assert len(output["steps"]) == 100 and output["steps_truncated"] is True
+
+
+def test_compact_preserves_attempt_guard(watch, fast_poll):
+    invoke, calls = watch
+    result = invoke([{**ROW, "status": "RUNNING"}, {**ROW, "attempt": 1}], "--compact")
+    assert result.exit_code == 1 and "commit/attempt" in result.output and len(calls) == 2 and fast_poll
 
 
 def test_deadline_caps_sleep_and_no_get_at_deadline(watch, monkeypatch):

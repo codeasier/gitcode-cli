@@ -121,10 +121,11 @@ def failed(result):
     ("selector", "filename", "mode", "raw"),
     [("id", "build.yml", "100755", b""), ("构建", "build.yaml", "100644", RAW), (WF, "build.yaml", "100644", b"\t#\n")],
 )
-def test_exact_text_and_request_binding(wire, selector, filename, mode, raw):
+@pytest.mark.parametrize(("yaml_flag", "ref_flag"), [("--yaml", "--ref"), ("-y", "-r")])
+def test_exact_text_and_request_binding(wire, selector, filename, mode, raw, yaml_flag, ref_flag):
     expect, invoke, calls = wire
     expect(sequence(raw, mode=mode, filename=filename))
-    result = invoke(selector, "--yaml", "--ref", COMMIT.upper(), global_args=("-R", "o/r"))
+    result = invoke(selector, yaml_flag, ref_flag, COMMIT.upper(), global_args=("-R", "o/r"))
     assert result.exit_code == 0, result.output
     assert result.stdout_bytes == raw and result.stderr == "" and len(calls) == 6
 
@@ -136,6 +137,7 @@ def test_exact_text_and_request_binding(wire, selector, filename, mode, raw):
         ["id", "--ref", COMMIT, "-R", "o/r"],
         ["id", "--yaml", "--ref", COMMIT],
         ["id", "--yaml", "--ref", "main", "-R", "o/r"],
+        ["id", "-y", "-r", "topic/1", "-R", "o/r"],
         ["id", "--yaml", "--ref", "0" * 40, "-R", "o/r"],
         ["id", "--yaml", "--ref", "a" * 64, "-R", "o/r"],
         [*ARGS, "--ref", COMMIT],
@@ -367,10 +369,10 @@ def test_untrusted_commit_envelope(wire, reply):
 
 def test_compat_report_and_proxy_preserve_direct_only_boundary():
     rows = {entry.flag: entry for entry in iter_entries(groups=["workflow"]) if entry.command == "workflow view"}
-    assert set(rows) == {None, "--yaml", "--ref"}
+    assert set(rows) == {None, "-y/--yaml", "-r/--ref", "-w/--web", "-R/--repo"}
     assert "Default: workflow metadata" in rows[None].note
     report = render_markdown_report()
-    for flag in ("--yaml", "--ref"):
+    for flag in ("-y/--yaml", "-r/--ref"):
         row = rows[flag]
         assert row.status.value == "implemented"  # documented approximation, not GitHub equivalence
         assert not row.gc_extension and not row.proxy_allowed

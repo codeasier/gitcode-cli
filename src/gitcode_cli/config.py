@@ -7,12 +7,13 @@ import secrets
 import shlex
 import stat
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .errors import ConfigError
+from .errors import AuthError, ConfigError
 
 CONFIG_DIR = Path.home() / ".config" / "gc"
 CONFIG_PATH = CONFIG_DIR / "config.json"
@@ -108,10 +109,21 @@ def valid_login(value: object) -> bool:
 class Accounts:
     tokens: dict[str, str] = field(repr=False)
     active: str | None
+    oauth: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def names(self) -> set[str]:
+        return self.tokens.keys() | self.oauth.keys()
 
     @classmethod
     def from_config(cls, data: dict) -> Accounts:
-        if "accounts" in data or "active_account" in data:
+        oauth = data.get("oauth_accounts", {})
+        if not isinstance(oauth, dict) or any(
+            not valid_login(name) or name == LEGACY or not isinstance(ref, str) or not re.fullmatch("[0-9a-f]{32}", ref)
+            for name, ref in oauth.items()
+        ):
+            raise ConfigError("Invalid OAuth account configuration.")
+        if "accounts" in data or "active_account" in data or oauth:
             tokens = data.get("accounts")
             active = data.get("active_account")
             if not isinstance(tokens, dict) or "active_account" not in data or "token" in data:
@@ -119,21 +131,27 @@ class Accounts:
         else:
             tokens = {LEGACY: data["token"]} if "token" in data else {}
             active = LEGACY if tokens else None
-        if any(
-            not isinstance(token, str)
-            or not token.strip()
-            or (name != LEGACY and (not valid_login(name) or token in name))
-            for name, token in tokens.items()
-        ) or (active is not None and (not isinstance(active, str) or active not in tokens)):
+        if (
+            any(
+                not isinstance(token, str)
+                or not token.strip()
+                or (name != LEGACY and (not valid_login(name) or token in name))
+                for name, token in tokens.items()
+            )
+            or tokens.keys() & oauth.keys()
+            or (active is not None and (not isinstance(active, str) or active not in tokens.keys() | oauth.keys()))
+        ):
             raise ConfigError("Invalid account configuration.")
-        return cls(tokens, active)
+        return cls(tokens, active, oauth)
 
     def update_config(self, data: dict) -> None:
-        for key in ("token", "accounts", "active_account"):
+        for key in ("token", "accounts", "active_account", "oauth_accounts"):
             data.pop(key, None)
-        if not self.tokens:
+        if self.oauth:
+            data["oauth_accounts"] = self.oauth
+        if not self.names:
             return
-        if self.active == LEGACY and len(self.tokens) == 1:
+        if self.active == LEGACY and len(self.names) == 1:
             data["token"] = self.tokens[LEGACY]
         else:
             # Do not leave a top-level legacy token for older readers to use
@@ -142,32 +160,48 @@ class Accounts:
 
     def require(self, name: str | None) -> str:
         if name is None:
-            if self.tokens:
+            if self.names:
                 raise ConfigError("No active saved account. Select one with `gc auth switch --user LOGIN`.")
             raise ConfigError("No token found. Set GC_TOKEN or run `gc auth login`.")
+        if name in self.oauth:
+            raise AuthError("This command does not support OAuth accounts. Select a PAT account.")
         if name not in self.tokens:
             raise ConfigError("No saved account matches the requested user.")
         return self.tokens[name]
 
 
 @contextmanager
-def edit_config() -> Iterator[dict]:
+def account_lock(*, wait: float = 0) -> Iterator[None]:
     """Serialize settings and account changes through the same private file lock."""
     _check_storage_links()
     lock = CONFIG_DIR / ".auth-update.lock"
     try:
         CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-        lock.mkdir(mode=0o700)
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                lock.mkdir(mode=0o700)
+                break
+            except FileExistsError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
     except FileExistsError:
         raise ConfigError("Account configuration is locked; no change was made.") from None
     except OSError:
         raise ConfigError("Unable to securely update account configuration.") from None
     try:
+        yield
+    finally:
+        lock.rmdir()
+
+
+@contextmanager
+def edit_config() -> Iterator[dict]:
+    with account_lock():
         data = load_config()
         yield data
         save_config(data)
-    finally:
-        lock.rmdir()
 
 
 @contextmanager

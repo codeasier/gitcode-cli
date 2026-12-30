@@ -5,10 +5,10 @@ import sys
 
 import click
 
-from .. import config
+from .. import config, oauth_accounts, oauth_registration
 from ..config import LEGACY, Accounts, edit_accounts, get_token, load_config, valid_login
 from ..context import AppContext
-from ..errors import APIError, NetworkError
+from ..errors import APIError, GCError, NetworkError
 from ..formatters import output_result
 from ..git_credential import install_helper
 from ..helptext import GCSectionGroup, set_gc_help
@@ -47,27 +47,42 @@ def _verified_login(token: str) -> str:
     return login
 
 
+_OAUTH = "OAuth (system credential store)"
+
+
 def _status_rows(ctx: click.Context, only_active: bool) -> list[tuple[str, str | None, str, bool]]:
     override = _override(ctx)
     if override:
         return [(override[0], None, override[1], True)]
     accounts = Accounts.from_config(load_config())
     return [
-        (str(config.CONFIG_PATH), name, accounts.tokens[name], name == accounts.active)
-        for name in sorted(accounts.tokens, key=lambda key: (key != accounts.active, key))
+        (
+            _OAUTH if name in accounts.oauth else str(config.CONFIG_PATH),
+            name,
+            accounts.oauth[name] if name in accounts.oauth else accounts.tokens[name],
+            name == accounts.active,
+        )
+        for name in sorted(accounts.names, key=lambda key: (key != accounts.active, key))
         if not only_active or name == accounts.active
     ]
 
 
-def _structured_auth_status(rows: list[tuple[str, str | None, str, bool]]) -> dict:
+def _structured_auth_status(rows: list[tuple[str, str | None, str, bool]], no_refresh: bool) -> dict:
     entries = []
     for source, name, token, active in rows:
         saved_login = name if name is not None and name != LEGACY else ""
         entry = {"host": "gitcode.com", "active": active, "tokenSource": source, "login": saved_login}
         try:
-            login = _verified_login(token)
+            if source == _OAUTH:
+                if not oauth_registration.REGISTRATION:
+                    raise click.ClickException("OAuth is unavailable in this build.")
+                login = oauth_accounts.verified_login(saved_login, token, no_refresh)
+            else:
+                login = _verified_login(token)
             if saved_login and saved_login != login:
                 raise click.ClickException("Saved account no longer matches the authenticated identity.")
+        except GCError:
+            entry.update(state="error", error="OAuth verification failed. Run `gc auth login --web` again.")
         except click.ClickException as exc:
             entry.update(state="error", error=exc.message)
         else:
@@ -92,6 +107,13 @@ def _web_token() -> str:
     return value
 
 
+def _scopes(values: tuple[str, ...]) -> set[str]:
+    scopes = {item.strip() for value in values for item in value.split(",")}
+    if any(not s or not s.isascii() or not s.replace("_", "").isalnum() for s in scopes):
+        raise click.UsageError("Expected comma-separated GitCode scopes.")
+    return scopes
+
+
 @auth_group.command(
     "refresh",
     help="Replace the active saved PAT with a new one for the same GitCode login. "
@@ -99,11 +121,31 @@ def _web_token() -> str:
 )
 @gitcode_host("--hostname", expose_value=False)
 @click.option("--insecure-storage", is_flag=True, expose_value=False, help="Use the existing private plaintext file.")
+@click.option("-s", "--scopes", multiple=True, hidden=not oauth_registration.REGISTRATION)
+@click.option("-r", "--remove-scopes", multiple=True, hidden=not oauth_registration.REGISTRATION)
+@click.option("--reset-scopes", is_flag=True, hidden=not oauth_registration.REGISTRATION)
 @click.pass_context
-def auth_refresh(ctx: click.Context) -> None:
+def auth_refresh(
+    ctx: click.Context, scopes: tuple[str, ...], remove_scopes: tuple[str, ...], reset_scopes: bool
+) -> None:
     _require_local(ctx)
     before = Accounts.from_config(load_config())
     name = before.active
+    if name and name in before.oauth:
+        if not oauth_registration.REGISTRATION:
+            raise click.ClickException("OAuth is unavailable in this build.")
+        oauth_accounts.reauthorize(
+            oauth_registration.REGISTRATION,
+            name,
+            before.oauth[name],
+            _scopes(scopes),
+            _scopes(remove_scopes),
+            reset_scopes,
+        )
+        safe_echo("Updated OAuth authorization.")
+        return
+    if scopes or remove_scopes or reset_scopes:
+        raise click.UsageError("Manage PAT scopes on GitCode.")
     old = before.require(name)
     assert name is not None
     login = _verified_login(old) if name == LEGACY else name
@@ -119,16 +161,28 @@ def auth_refresh(ctx: click.Context) -> None:
 
 @auth_group.command("login", short_help="Authenticate with a GitCode token", help="Authenticate with a GitCode token.")
 @gitcode_host("--hostname", expose_value=False)
-@click.option("-w", "--web", is_flag=True, help="Open GitCode's PAT page, then verify a pasted token.")
+@click.option("-w", "--web", is_flag=True, help="Open GitCode's PAT page, then verify a pasted token. No device flow.")
+@click.option("-s", "--scopes", multiple=True, hidden=not oauth_registration.REGISTRATION)
 @click.option("-p", "--git-protocol", type=click.Choice(["https", "ssh"]), help="Save gitcode.com protocol preference.")
 @click.option("--insecure-storage", is_flag=True, expose_value=False, help="Use plaintext storage (always used by gc).")
 @click.option("--skip-ssh-key", is_flag=True, expose_value=False, help="Skip SSH setup (gc never uploads keys).")
 @click.option("--with-token", is_flag=True, help="Read token from stdin.")
 @click.option("--account", is_flag=True, help="Verify this token and save it under its GitCode login.")
 @click.pass_context
-def auth_login(ctx: click.Context, git_protocol: str | None, with_token: bool, account: bool, web: bool) -> None:
+def auth_login(
+    ctx: click.Context, git_protocol: str | None, with_token: bool, account: bool, web: bool, scopes: tuple[str, ...]
+) -> None:
     if web and with_token:
         raise click.UsageError("Specify only one of --web or --with-token.")
+    if web and oauth_registration.REGISTRATION:
+        app = oauth_registration.REGISTRATION
+        name = oauth_accounts.login(app, app.scopes | _scopes(scopes), git_protocol)
+        safe_echo(f"OAuth authentication saved for {name}.")
+        if override := _override(ctx):
+            safe_echo(f"Note: {override[0]} still overrides saved accounts.", err=True)
+        return
+    if scopes:
+        raise click.UsageError("Scope selection requires OAuth web login.")
     if web:
         token = _web_token()
         account = True
@@ -143,6 +197,8 @@ def auth_login(ctx: click.Context, git_protocol: str | None, with_token: bool, a
         raise click.ClickException("Expected one non-empty token.")
     name = _verified_login(token) if account else LEGACY
     with edit_accounts(git_protocol=git_protocol) as accounts:
+        if name in accounts.oauth:
+            raise click.ClickException("Log out of this OAuth account before saving a PAT for the same login.")
         accounts.tokens[name] = token
         accounts.active = name
     safe_echo(f"Authentication saved for {name}." if account else "Authentication saved.")
@@ -186,10 +242,11 @@ def auth_switch(ctx: click.Context, user: str | None, legacy: bool) -> None:
     name = LEGACY if legacy else user
     with edit_accounts() as accounts:
         if name is None:
-            if len(accounts.tokens) != 2 or accounts.active is None:
+            if len(accounts.names) != 2 or accounts.active is None:
                 raise click.UsageError("Select an account with --user LOGIN or --legacy.")
-            name = next(key for key in accounts.tokens if key != accounts.active)
-        accounts.require(name)
+            name = next(key for key in accounts.names if key != accounts.active)
+        if name not in accounts.oauth:
+            accounts.require(name)
         accounts.active = name
     safe_echo(f"Switched to {name}.")
 
@@ -204,12 +261,15 @@ def auth_switch(ctx: click.Context, user: str | None, legacy: bool) -> None:
 def auth_logout(ctx: click.Context, user: str | None) -> None:
     _require_local(ctx)
     with edit_accounts() as accounts:
-        if not accounts.tokens:
+        if not accounts.names:
             raise click.ClickException("Not logged in.")
         name = user if user is not None else accounts.active
-        accounts.require(name)
-        assert name is not None
-        del accounts.tokens[name]
+        if name and name in accounts.oauth:
+            oauth_accounts.forget(name, accounts.oauth.pop(name))
+        else:
+            accounts.require(name)
+            assert name is not None
+            del accounts.tokens[name]
         if accounts.active == name:
             accounts.active = None
     safe_echo("Logged out.")
@@ -217,7 +277,7 @@ def auth_logout(ctx: click.Context, user: str | None) -> None:
 
 @auth_group.command("status", short_help="Show authentication status", help="Show authentication status.")
 @gitcode_host("--hostname", expose_value=False)
-@click.option("--no-refresh", is_flag=True, expose_value=False, help="PATs are never refreshed automatically.")
+@click.option("--no-refresh", is_flag=True, help="Skip automatic renewal during verification.")
 @click.option("-a", "--active", is_flag=True, help="Show only the effective account.")
 @click.option(
     "--json", "json_fields", is_flag=False, flag_value="", default=None, help="Output JSON; available field: hosts."
@@ -226,7 +286,12 @@ def auth_logout(ctx: click.Context, user: str | None) -> None:
 @click.option("-t", "--template", help="Format JSON using a Go template string. Requires --json.")
 @click.pass_context
 def auth_status(
-    ctx: click.Context, active: bool, json_fields: str | None, jq_query: str | None, template: str | None
+    ctx: click.Context,
+    active: bool,
+    json_fields: str | None,
+    jq_query: str | None,
+    template: str | None,
+    no_refresh: bool,
 ) -> None:
     if jq_query is not None and template is not None:
         raise click.UsageError("Specify only one of --jq or --template.")
@@ -236,7 +301,9 @@ def auth_status(
         raise click.UsageError("Available JSON fields:\n  hosts")
     rows = _status_rows(ctx, active)
     if json_fields is not None:
-        output_result(_structured_auth_status(rows), "hosts", jq_query, template, default_formatter=lambda _: None)
+        output_result(
+            _structured_auth_status(rows, no_refresh), "hosts", jq_query, template, default_formatter=lambda _: None
+        )
         return
     safe_echo("gitcode.com")
     effective = any(is_active for _, _, _, is_active in rows)

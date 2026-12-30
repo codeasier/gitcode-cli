@@ -224,6 +224,12 @@ def test_supported_gitcode_commands(args):
     validate_gitcode_command(args)
 
 
+@pytest.mark.parametrize("flag", ["-w", "--web"])
+def test_web_login_requires_verified_registration(flag):
+    with pytest.raises(ProxyError, match="web"):
+        validate_gitcode_command(["auth", "login", flag])
+
+
 @pytest.mark.parametrize(
     "args", [["api", "repos/o/r"], ["issue", "lock", "1"], ["repo", "deploy-key", "list"], ["repo", "autolink", "list"]]
 )

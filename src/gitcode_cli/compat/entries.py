@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ..oauth_registration import REGISTRATION
 from ._types import CompatEntry, CompatStatus
 
 
@@ -871,8 +872,10 @@ ENTRIES: list[CompatEntry] = [
         "auth login",
         "-w/--web",
         CompatStatus.IMPLEMENTED,
-        "Browser-assisted PAT creation and verification.",
-        proxy_allowed=False,
+        "Native OAuth with PKCE."
+        if REGISTRATION
+        else "Browser-assisted PAT creation and verification. No device flow.",
+        proxy_allowed=REGISTRATION is not None,
     ),
     _e("auth logout", "-h/--hostname", CompatStatus.IMPLEMENTED, "gitcode.com only", proxy_allowed=False),
     _e("auth logout", "--no-revoke", CompatStatus.IMPLEMENTED, "PAT logout is always local"),

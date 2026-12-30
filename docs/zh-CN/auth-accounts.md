@@ -29,4 +29,6 @@ gc auth logout --user bob
 
 **手动替换：**先取消 `GC_TOKEN`，不传全局 `--token`，再运行 `gc auth refresh`。命令打开 PAT 页面，只接受当前已保存账号的同名新令牌。未命名账号需先用旧令牌查明身份。账号不同或保存期间凭据被并发修改时停止替换。权限范围和有效期在 GitCode 管理；旧令牌不会自动撤销，确认新令牌可用后再单独撤销旧令牌。
 
-**OAuth 边界：**GitCode [文档中的授权码交换](https://docs.gitcode.com/docs/apis/oauth/) 要求已注册应用的 client secret；[MCP 服务端](../gitcode/oauth.md) 是单独的机密客户端。上述两个 CLI 浏览器流程均不执行 OAuth、设备授权或自动续期。
+**OAuth 可用性：**GitCode [支持免密钥的 PKCE（S256）](https://docs.gitcode.com/docs/apis/oauth/)。专用应用实测完成前，所有平台均未开放原生 OAuth 登录。原 `--web` 用户继续粘贴 PAT；SSH、容器和无浏览器环境可用 `--with-token` 从标准输入读取 PAT。两个入口均不使用 GitHub 设备码流程或 [MCP 服务端](../gitcode/oauth.md)。
+
+开放前需在浏览器和 CLI 所在的同一台机器上验证 `http://127.0.0.1:<port>/callback` 注册及端口匹配规则。现有受保护存储后端仅面向 Windows。需实测免密钥换码、Bearer `GET /user`、最小权限和增减权限、过期时间、续期轮换及 CLI 和代理登录，只记录脱敏结论。离线实现仅允许 `auth status --json hosts` 用 OAuth 访问 API；Git HTTPS 和令牌输出仍仅支持 PAT。

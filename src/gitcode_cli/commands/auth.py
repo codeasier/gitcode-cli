@@ -5,7 +5,7 @@ import sys
 
 import click
 
-from .. import config, oauth_accounts, oauth_registration
+from .. import config, oauth_registration
 from ..config import LEGACY, Accounts, edit_accounts, get_token, load_config, valid_login
 from ..context import AppContext
 from ..errors import APIError, GCError, NetworkError
@@ -50,6 +50,13 @@ def _verified_login(token: str) -> str:
 _OAUTH = "OAuth (system credential store)"
 
 
+def _oauth_accounts():
+    # Importing the native vault loads ctypes. Keep offline CLI startup and PAT paths independent.
+    from .. import oauth_accounts  # noqa: PLC0415
+
+    return oauth_accounts
+
+
 def _status_rows(ctx: click.Context, only_active: bool) -> list[tuple[str, str | None, str, bool]]:
     override = _override(ctx)
     if override:
@@ -76,7 +83,7 @@ def _structured_auth_status(rows: list[tuple[str, str | None, str, bool]], no_re
             if source == _OAUTH:
                 if not oauth_registration.REGISTRATION:
                     raise click.ClickException("OAuth is unavailable in this build.")
-                login = oauth_accounts.verified_login(saved_login, token, no_refresh)
+                login = _oauth_accounts().verified_login(saved_login, token, no_refresh)
             else:
                 login = _verified_login(token)
             if saved_login and saved_login != login:
@@ -134,7 +141,7 @@ def auth_refresh(
     if name and name in before.oauth:
         if not oauth_registration.REGISTRATION:
             raise click.ClickException("OAuth is unavailable in this build.")
-        oauth_accounts.reauthorize(
+        _oauth_accounts().reauthorize(
             oauth_registration.REGISTRATION,
             name,
             before.oauth[name],
@@ -176,7 +183,7 @@ def auth_login(
         raise click.UsageError("Specify only one of --web or --with-token.")
     if web and oauth_registration.REGISTRATION:
         app = oauth_registration.REGISTRATION
-        name = oauth_accounts.login(app, app.scopes | _scopes(scopes), git_protocol)
+        name = _oauth_accounts().login(app, app.scopes | _scopes(scopes), git_protocol)
         safe_echo(f"OAuth authentication saved for {name}.")
         if override := _override(ctx):
             safe_echo(f"Note: {override[0]} still overrides saved accounts.", err=True)
@@ -265,7 +272,7 @@ def auth_logout(ctx: click.Context, user: str | None) -> None:
             raise click.ClickException("Not logged in.")
         name = user if user is not None else accounts.active
         if name and name in accounts.oauth:
-            oauth_accounts.forget(name, accounts.oauth.pop(name))
+            _oauth_accounts().forget(name, accounts.oauth.pop(name))
         else:
             accounts.require(name)
             assert name is not None

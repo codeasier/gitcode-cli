@@ -65,7 +65,7 @@ def test_open_file_on_repository_default(app):
 def test_bad_default_never_opens_browser(app, repo):
     app.client.return_value.get.return_value = repo
     result = browse(app, "file")
-    assert result.exit_code == 1 and "--branch" in result.output
+    assert result.exit_code == 1 and "--branch" in result.stderr
     app.browser.assert_not_called()
 
 

@@ -1744,6 +1744,6 @@ ENTRIES: list[CompatEntry] = [
     ),
     *(
         _e(f"project {verb}", None, CompatStatus.IMPLEMENTED, "Organization Kanban boards.", proxy_allowed=False)
-        for verb in "list view field-list item-list item-add item-delete close".split()
+        for verb in ["list", "view", "field-list", "item-list", "item-add", "item-delete", "close"]
     ),
 ]

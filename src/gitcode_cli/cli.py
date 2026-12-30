@@ -21,6 +21,7 @@ from .commands.issue import issue_group
 from .commands.label import label_group
 from .commands.org import org_group
 from .commands.pr import pr_group
+from .commands.project import project_group
 from .commands.release import release_group
 from .commands.repo import repo_group
 from .commands.search import search_group
@@ -95,7 +96,7 @@ set_gc_help(
     main,
     gc_usage="gc <command> <subcommand> [flags]",
     gc_command_sections=[
-        ("CORE COMMANDS", ["auth", "browse", "issue", "pr", "repo", "release"]),
+        ("CORE COMMANDS", ["auth", "browse", "issue", "pr", "project", "repo", "release"]),
         ("DISCOVERY AND COMMUNITY COMMANDS", ["search", "label", "org", "discussion"]),
         ("AUTOMATION COMMANDS", ["run", "workflow"]),
         (
@@ -133,6 +134,7 @@ pr_group.short_help = "Manage pull requests"  # type: ignore[attr-defined]
 repo_group.short_help = "Manage repositories"  # type: ignore[attr-defined]
 release_group.short_help = "Manage releases"
 config_group.short_help = "Manage configuration for gc"
+project_group.short_help = "Work with GitCode organization dashboards"
 status_cmd.short_help = "Show your GitCode work across repositories"
 compat_group.short_help = "Inspect gc ↔ gh compatibility"  # type: ignore[attr-defined]
 setup_group.short_help = "Configure optional gc integrations"  # type: ignore[attr-defined]
@@ -168,6 +170,7 @@ def completion_command(ctx: click.Context, shell: str | None, shell_option: str 
 main.add_command(browse_cmd)
 main.add_command(config_group)
 main.add_command(status_cmd)
+main.add_command(project_group)
 main.add_command(help_command)
 main.add_command(licenses)
 main.add_command(auth_group)  # type: ignore[attr-defined]
@@ -211,6 +214,7 @@ def _add_repo_selector(group: click.Group) -> None:
 
 
 for _group in (
+    issue_group,
     run,
     workflow,
     discussion_group,

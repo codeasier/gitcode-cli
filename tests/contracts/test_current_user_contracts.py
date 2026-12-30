@@ -97,7 +97,7 @@ def test_issue_create_serializes_resolved_login_not_literal_or_display_name(http
     assert [entry.request.method for entry in router.calls] == ["GET", "POST"]
 
 
-@pytest.mark.parametrize("flag,expected", [("--add-assignee", "alice"), ("--remove-assignee", "keep")])
+@pytest.mark.parametrize("flag,expected", [("--add-assignee", "alice,keep"), ("--remove-assignee", "keep")])
 def test_issue_edit_resolves_before_read_and_update(http_cli, flag, expected):
     router, runner = http_cli
     route(router, "GET", "/user", {"login": "alice", "name": "Wrong Display Name"})

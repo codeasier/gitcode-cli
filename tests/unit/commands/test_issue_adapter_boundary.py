@@ -148,7 +148,7 @@ class TestIssueCommandAdapterBoundary:
         issue_adapter_ctor.assert_not_called()
         adapter.close_issue.assert_not_called()
 
-    def test_issue_develop_rejects_unsupported_base_after_issue_validation(
+    def test_issue_develop_validates_issue_before_using_base(
         self, runner: CliRunner, mock_repo: None, mock_app_client: MagicMock
     ) -> None:
         service = MagicMock()
@@ -161,12 +161,12 @@ class TestIssueCommandAdapterBoundary:
             result = runner.invoke(main, ["issue", "develop", "42", "--base", "main"])
 
         assert result.exit_code != 0
-        assert "--base" in result.output
+        assert "did not confirm the requested issue" in result.output
         issue_service_ctor.assert_called_once_with(mock_app_client)
         service.get.assert_called_once_with("owner", "repo", "42")
         issue_adapter_ctor.assert_not_called()
 
-    def test_issue_develop_rejects_unsupported_name_after_issue_validation(
+    def test_issue_develop_validates_issue_before_using_name(
         self, runner: CliRunner, mock_repo: None, mock_app_client: MagicMock
     ) -> None:
         service = MagicMock()
@@ -179,7 +179,7 @@ class TestIssueCommandAdapterBoundary:
             result = runner.invoke(main, ["issue", "develop", "42", "--name", "feature"])
 
         assert result.exit_code != 0
-        assert "--name" in result.output
+        assert "did not confirm the requested issue" in result.output
         issue_service_ctor.assert_called_once_with(mock_app_client)
         service.get.assert_called_once_with("owner", "repo", "42")
         issue_adapter_ctor.assert_not_called()

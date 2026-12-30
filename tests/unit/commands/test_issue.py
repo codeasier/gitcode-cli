@@ -13,7 +13,7 @@ from gitcode_cli.errors import APIError
 
 
 @pytest.fixture
-def runner():
+def runner(tmp_config_dir):
     return CliRunner()
 
 
@@ -177,14 +177,15 @@ class TestIssueList:
         mock_client.get.return_value = [{"number": "1", "title": "T", "state": "open", "user": {"login": "alice"}}]
         result = runner.invoke(main, ["issue", "list", "--json", "number,title,state,author"])
         assert result.exit_code == 0
-        assert '"number": 1' in result.output
-        assert '"state": "OPEN"' in result.output
-        assert '"login": "alice"' in result.output
+        (item,) = json.loads(result.output)
+        assert item["number"] == 1
+        assert item["state"] == "OPEN"
+        assert item["author"]["login"] == "alice"
 
     def test_json_without_fields_lists_available_fields(self, runner, mock_client, mock_repo):
         result = runner.invoke(main, ["issue", "list", "--json"])
         assert result.exit_code == 1
-        assert "Available fields: author, assignees" in result.output
+        assert "Available fields: assignees, author" in result.output
         mock_client.get.assert_not_called()
 
     def test_jq(self, runner, mock_client, mock_repo):
@@ -481,14 +482,15 @@ class TestIssueCreate:
         assert "could not resolve milestone: 'v1.0' not found" in result.output
         mock_client.post.assert_not_called()
 
-    def test_editor_uses_prompted_title_before_body_editing(self, runner, mock_client, mock_repo, monkeypatch):
+    def test_editor_takes_first_line_as_title(self, runner, mock_client, mock_repo, monkeypatch):
         monkeypatch.setattr(
-            "gitcode_cli.commands.issue.get_body_from_options", lambda **kwargs: "issue body from editor"
+            "gitcode_cli.commands.issue.get_body_from_options",
+            lambda **kwargs: "Editor Title\n\nissue body from editor",
         )
-        result = runner.invoke(main, ["issue", "create", "--editor"], input="Prompted Title\n")
+        result = runner.invoke(main, ["issue", "create", "--editor"])
         assert result.exit_code == 0
-        assert "Title" in result.output
-        assert mock_client.post.call_args[1]["json"]["title"] == "Prompted Title"
+        assert "Title:" not in result.output
+        assert mock_client.post.call_args[1]["json"]["title"] == "Editor Title"
         assert mock_client.post.call_args[1]["json"]["body"] == "issue body from editor"
 
     def test_editor_uses_body_helper_and_posts_saved_content(self, runner, mock_client, mock_repo, monkeypatch):
@@ -505,6 +507,206 @@ class TestIssueCreate:
         assert result.exit_code != 0
         assert "Editor was closed without saving an issue body." in result.output
         mock_client.post.assert_not_called()
+
+
+class TestIssueGh2108:
+    def test_status_selects_issue_fields_inside_queues(self, runner, monkeypatch):
+        data = {
+            "assigned": [{"number": "2", "state": "opened", "title": "Example"}],
+            "createdBy": [],
+            "mentioned": None,
+        }
+        monkeypatch.setattr("gitcode_cli.commands.issue.repository_issue_status", lambda *_, **__: data)
+        result = runner.invoke(main, ["issue", "status", "-R", "o/r", "--json", "number,state,url"])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.output) == {
+            "assigned": [{"number": 2, "state": "OPEN", "url": "https://gitcode.com/o/r/issues/2"}],
+            "createdBy": [],
+            "mentioned": None,
+        }
+
+    def test_missing_metadata_filters(self, runner, mock_client):
+        mock_client.get.return_value = [
+            {"number": 1, "assignee": {"login": "alice"}},
+            {"number": 2, "labels": [{"name": "bug"}]},
+            {"number": 3, "assignees": [], "labels": []},
+        ]
+        result = runner.invoke(
+            main, ["issue", "list", "-R", "o/r", "-S", "no:assignee no:label no:milestone", "--json", "number"]
+        )
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.output) == [{"number": 3}]
+        assert mock_client.get.call_args.kwargs["params"]["milestone"] == "none"
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            "lock 1 --reason spam",
+            "unlock 1",
+            "pin 1",
+            "unpin 1",
+            "transfer 1 o/other",
+            "artifact create 1 file --name test",
+            "artifact delete 1 2 --yes",
+            "artifact download 1 2 --clobber -D output",
+            "artifact edit 1 2 --restore-version 2",
+            "artifact list 1 --type markdown -L 2",
+            "artifact view 1 2 --version 1 --web",
+            "create --blocked-by 2",
+            "create --parent 1",
+            "create --blocking 1",
+            "edit 1 --remove-type",
+            "edit 1 --remove-parent",
+            "edit 1 --add-sub-issue 3",
+            "edit 1 --remove-blocking 3",
+        ],
+    )
+    def test_unavailable_operations_stop_before_request(self, runner, mock_client, args):
+        result = runner.invoke(main, ["issue", "-R", "o/r", *args.split()])
+        assert result.exit_code == 1 and "no request sent" in result.output
+        assert not mock_client.mock_calls
+
+    def test_type_and_label_filter_before_limit(self, runner, mock_client):
+        labels = [{"name": "bug"}, {"name": "docs"}]
+        mock_client.get.side_effect = [
+            [{"number": 1, "issue_type": "Task", "labels": labels}],
+            [{"number": 2, "issue_type": "Bug", "labels": labels[:1]}],
+            [{"number": 3, "issue_type_detail": {"title": "Bug"}, "labels": labels}],
+        ]
+        result = runner.invoke(
+            main,
+            [
+                "issue",
+                "-R",
+                "o/r",
+                "list",
+                "-m",
+                "Milestone",
+                "--type",
+                "bug",
+                "-L",
+                "1",
+                "-l",
+                "bug,docs",
+                "-S",
+                "error sort:created-asc",
+                "--json",
+                "number,issueType",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.output) == [{"number": 3, "issueType": {"name": "Bug"}}]
+        params = mock_client.get.call_args.kwargs["params"]
+        assert params["page"] == 3 and params["milestone"] == "Milestone"
+        assert (params["search"], params["sort"], params["direction"]) == ("error", "created", "asc")
+
+    def test_template_path_and_multiple_assignees(self, runner, mock_client):
+        mock_client.get.return_value = {"login": "alice"}
+        result = runner.invoke(
+            main,
+            [
+                "issue",
+                "-R",
+                "o/r",
+                "new",
+                "-t",
+                "Example",
+                "-a",
+                "@me,bob",
+                "-a",
+                "alice",
+                "--type",
+                "Bug",
+                "-T",
+                ".gitcode/ISSUE_TEMPLATE/bug.md",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        mock_client.get.assert_called_once_with("/user")
+        assert mock_client.post.call_args.kwargs["json"] == {
+            "repo": "r",
+            "title": "Example",
+            "body": "",
+            "assignee": "alice,bob",
+            "issue_type": "Bug",
+            "template_path": ".gitcode/ISSUE_TEMPLATE/bug.md",
+        }
+
+    def test_recover_confirms_before_creating(self, runner, mock_client, tmp_path):
+        path = tmp_path / "draft.json"
+        path.write_text(json.dumps({"Type": 0, "Title": "Saved", "Body": "Text", "Assignees": ["alice"]}))
+        args = ["issue", "-R", "o/r", "create", "--recover", str(path)]
+        assert runner.invoke(main, args, input="n\n").exit_code == 1
+        assert not mock_client.mock_calls
+        assert runner.invoke(main, args, input="y\n").exit_code == 0
+        assert mock_client.post.call_args.kwargs["json"] == {
+            "repo": "r",
+            "title": "Saved",
+            "body": "Text",
+            "assignee": "alice",
+        }
+
+    def test_batch_resolves_targets_before_writing(self, runner, mock_client):
+        for invalid in ("bogus", "https://gitcode.com/o/other/issues/2"):
+            result = runner.invoke(main, ["issue", "-R", "o/r", "edit", "1", invalid, "-t", "Updated"])
+            assert result.exit_code != 0
+            assert not mock_client.mock_calls
+
+    def test_batch_merges_assignees_and_milestone_by_title(self, runner, mock_client):
+        current = {"title": "Existing", "assignees": [{"login": "alice"}, {"login": "bob"}]}
+        mock_client.get.side_effect = [[{"title": "Next", "number": 7}], current] * 2
+        result = runner.invoke(
+            main,
+            [
+                "issue",
+                "-R",
+                "o/r",
+                "edit",
+                "1",
+                "#2",
+                "1",
+                "-m",
+                "Next",
+                "--type",
+                "Bug",
+                "--add-assignee",
+                "new,bob",
+                "--add-assignee",
+                "another",
+                "--remove-assignee",
+                "alice",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        assert mock_client.patch.call_args_list == [
+            call(
+                f"/repos/o/issues/{n}",
+                json={
+                    "repo": "r",
+                    "title": "Existing",
+                    "assignee": "bob,new,another",
+                    "milestone": 7,
+                    "issue_type": "Bug",
+                },
+            )
+            for n in (1, 2)
+        ]
+
+    def test_history_checks_all_pages_and_owner(self, runner, mock_client):
+        mock_client.get.side_effect = [
+            {"login": "alice"},
+            [{"id": i, "user": {"login": "alice"}} for i in range(1, 101)],
+            [{"id": 102, "user": {"login": "bob"}}, {"id": 101, "user": {"login": "alice"}}],
+        ]
+        result = runner.invoke(main, ["issue", "-R", "o/r", "comment", "1", "--delete-last", "--yes"])
+        assert result.exit_code == 0, result.output
+        mock_client.delete.assert_called_once_with("/repos/o/r/issues/comments/101")
+
+    @pytest.mark.parametrize("args", ["close 1 --duplicate-of 1", "comment 1 --web --delete-last", "edit 1 --bogus"])
+    def test_invalid_combinations(self, runner, mock_client, args):
+        result = runner.invoke(main, ["issue", "-R", "o/r", *args.split()])
+        assert result.exit_code != 0
+        assert not mock_client.mock_calls
 
 
 class TestIssueClose:
@@ -880,10 +1082,10 @@ class TestIssueEdit:
         json_data = mock_client.patch.call_args[1]["json"]
         assert json_data["labels"] == "docs"
 
-    def test_milestone_requires_number(self, runner, mock_client, mock_repo):
+    def test_unknown_milestone_title(self, runner, mock_client, mock_repo):
         result = runner.invoke(main, ["issue", "edit", "42", "-m", "v1.0"])
         assert result.exit_code != 0
-        assert "'v1.0' is not a valid integer" in result.output
+        assert "could not resolve milestone: 'v1.0' not found" in result.output
         mock_client.patch.assert_not_called()
 
     def test_milestone_number(self, runner, mock_client, mock_repo):
@@ -972,7 +1174,7 @@ class TestIssueDevelop:
         mock_client.get.assert_called_once_with("/repos/owner/repo/issues/42")
         mock_browser.assert_not_called()
 
-    def test_develop_help_marks_branch_options_unsupported(self, runner):
+    def test_develop_help_marks_nonatomic_linking_limit(self, runner):
         result = runner.invoke(main, ["issue", "develop", "--help"])
         assert result.exit_code == 0
         assert "no verified atomic create-and-link operation" in result.output
@@ -1007,10 +1209,11 @@ class TestIssueDevelop:
             ["--base", "main", "--name", "feature-42"],
         ],
     )
-    def test_rejects_unimplemented_branch_options(self, runner, mock_client, mock_repo, args):
+    def test_rejects_unconfirmed_issue_before_creating_branch(self, runner, mock_client, mock_repo, args):
         with patch("gitcode_cli.commands.issue.open_in_browser") as mock_browser:
             result = runner.invoke(main, ["issue", "develop", "42", *args])
 
         assert result.exit_code != 0
-        assert "--base and --name are not supported" in result.output
+        assert "did not confirm the requested issue" in result.output
+        mock_client.post.assert_not_called()
         mock_browser.assert_not_called()

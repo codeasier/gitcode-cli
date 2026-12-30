@@ -29,6 +29,11 @@ class IssueService:
     def list_linked_branches(self, owner: str, repo: str, number: str) -> Any | None:
         return self.client.get(f"/repos/{owner}/{repo}/issues/{number}/related_branches")
 
+    def set_linked_branches(self, owner: str, repo: str, number: str, branches: list[str]) -> Any | None:
+        return self.client.put(
+            f"/repos/{owner}/{repo}/issues/{number}/related_branches", json={"branch_names": branches}
+        )
+
     def list_comments(self, owner: str, repo: str, number: str) -> Any | None:
         return self.client.get(f"/repos/{owner}/{repo}/issues/{number}/comments")
 
@@ -39,6 +44,9 @@ class IssueService:
     def list_all_comments(self, owner: str, repo: str, number: str) -> list[Any]:
         """Collect complete comments or raise; leave the legacy single-page method unchanged."""
         return collect_pages(self.client, f"/repos/{owner}/{repo}/issues/{number}/comments")
+
+    def list_reactions(self, owner: str, repo: str, number: str) -> list[Any]:
+        return collect_pages(self.client, f"/repos/{owner}/{repo}/issues/{number}/user_reactions")
 
     def remove_label(self, owner: str, repo: str, number: str, name: str) -> Any | None:
         """Remove one label without replacing the Issue's other labels."""

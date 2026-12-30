@@ -15,10 +15,7 @@ CAPABILITY_MESSAGES = {
         "Unable to verify the current user's issue comments on GitCode; refusing to edit or delete comments safely."
     ),
     "ISSUE_CREATE_IF_NONE_REQUIRES_EDIT_LAST": "--create-if-none can only be used together with --edit-last.",
-    "ISSUE_DEVELOP_BASE": "--base and --name are not supported by 'gc issue develop'",
-    "ISSUE_DEVELOP_NAME": "--base and --name are not supported by 'gc issue develop'",
     "ISSUE_LIST_APP": "GitCode issue API does not support --app filtering.",
-    "ISSUE_LIST_MENTION": "GitCode has no verified repository issue mention filter; no issue request was sent.",
     "ISSUE_STATUS_GH_SEMANTICS": (
         "Open issues assigned to or created by you in this repository. Mentions are unavailable (JSON: null)."
     ),

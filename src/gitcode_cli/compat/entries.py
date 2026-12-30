@@ -779,7 +779,7 @@ ENTRIES: list[CompatEntry] = [
         "issue develop",
         None,
         CompatStatus.IMPLEMENTED,
-        "--list reads linked branches; no creation/checkout; the default opens the issue page",
+        "Explicit creation flags create and link in one repository. Nonatomic. Default opens the issue page.",
     ),
     _e(
         "issue delete",
@@ -795,24 +795,91 @@ ENTRIES: list[CompatEntry] = [
         gc_extension=True,
         proxy_allowed=False,
     ),
-    _e("issue lock", None, CompatStatus.NOT_IN_CLI),
-    _e("issue pin", None, CompatStatus.NOT_IN_CLI),
-    _e("issue transfer", None, CompatStatus.NOT_IN_CLI),
-    _e("issue unlock", None, CompatStatus.NOT_IN_CLI),
-    _e("issue unpin", None, CompatStatus.NOT_IN_CLI),
+    *[
+        _e(
+            f"issue {command}",
+            flag,
+            CompatStatus.PENDING,
+            "Help and parsing only; no verified GitCode API. Fails before any request.",
+            pending_key="issue operation",
+            proxy_allowed=False,
+        )
+        for command, flags in {
+            "lock": ("-r/--reason",),
+            "pin": (),
+            "transfer": (),
+            "unlock": (),
+            "unpin": (),
+            "artifact": (),
+            "artifact create": ("--attach", "-b/--body", "-F/--body-file", "--name", "--type"),
+            "artifact delete": ("--yes",),
+            "artifact download": ("--clobber", "-D/--dir", "-O/--output", "--skip-existing", "--version"),
+            "artifact edit": ("--attach", "-b/--body", "-F/--body-file", "--name", "--restore-version"),
+            "artifact list": ("-q/--jq", "--json", "-L/--limit", "-t/--template", "--type"),
+            "artifact view": ("-q/--jq", "--json", "-t/--template", "--version", "-w/--web"),
+        }.items()
+        for flag in (None, "-R/--repo", *flags)
+    ],
     # --- issue flags ---
+    *[
+        _e(
+            f"issue {command}",
+            flag,
+            CompatStatus.PENDING,
+            "Recognized; no verified equivalent. Fails before any request.",
+            pending_key="issue option",
+            proxy_allowed=False,
+        )
+        for command, flags in {
+            "create": ("--blocked-by", "--blocking", "--parent"),
+            "edit": (
+                "--add-blocked-by",
+                "--add-blocking",
+                "--add-sub-issue",
+                "--parent",
+                "--remove-blocked-by",
+                "--remove-blocking",
+                "--remove-parent",
+                "--remove-sub-issue",
+                "--remove-type",
+            ),
+        }.items()
+        for flag in flags
+    ],
+    _e("issue", "-R/--repo", CompatStatus.IMPLEMENTED),
+    *[
+        _e(
+            f"issue {command}",
+            "--attach",
+            CompatStatus.IMPLEMENTED,
+            "Append Markdown links to uploaded files. Later failures may leave files behind.",
+            proxy_allowed=False,
+        )
+        for command in ("create", "edit", "comment")
+    ],
+    _e(
+        "issue create", "-p/--project", CompatStatus.IMPLEMENTED, "Same-organization Kanban title.", proxy_allowed=False
+    ),
+    _e("issue edit", "--add-project", CompatStatus.IMPLEMENTED, "Same-organization Kanban title.", proxy_allowed=False),
+    _e(
+        "issue edit",
+        "--remove-project",
+        CompatStatus.IMPLEMENTED,
+        "Same-organization Kanban title.",
+        proxy_allowed=False,
+    ),
     _e("issue list", "-R/--repo", CompatStatus.IMPLEMENTED),
     _e("issue list", "-s/--state", CompatStatus.IMPLEMENTED),
     _e("issue list", "-l/--label", CompatStatus.IMPLEMENTED),
     _e("issue list", "-A/--author", CompatStatus.IMPLEMENTED, "@me resolves to the authenticated account login"),
     _e("issue list", "-a/--assignee", CompatStatus.IMPLEMENTED, "@me resolves to the authenticated account login"),
-    _e("issue list", "--milestone", CompatStatus.IMPLEMENTED),
+    _e("issue list", "-m/--milestone", CompatStatus.IMPLEMENTED),
+    _e("issue list", "--type", CompatStatus.IMPLEMENTED, "Client-side GitCode type name filter."),
     _e(
         "issue list",
         "--mention",
-        CompatStatus.UNSUPPORTED,
-        "No verified repository mention filter.",
-        unsupported_key="ISSUE_LIST_MENTION",
+        CompatStatus.IMPLEMENTED,
+        "Direct gc: literal @login in title and description only, excluding comments.",
         proxy_allowed=False,
     ),
     _e(
@@ -822,22 +889,16 @@ ENTRIES: list[CompatEntry] = [
         "GitCode issue API does not support application filtering",
         unsupported_key="ISSUE_LIST_APP",
     ),
-    _e("issue list", "-S/--search", CompatStatus.IMPLEMENTED),
+    _e("issue list", "-S/--search", CompatStatus.IMPLEMENTED, "Keywords, no:assignee/label/milestone and date sort."),
     _e("issue list", "-L/--limit", CompatStatus.IMPLEMENTED),
     _e("issue list", "-w/--web", CompatStatus.IMPLEMENTED),
-    _e("issue list", "--json", CompatStatus.IMPLEMENTED, "Includes closed from native Issue state."),
+    _e("issue list", "--json", CompatStatus.IMPLEMENTED, "Comment counts; reactionGroups uses per-issue reads."),
     _e("issue list", "-q/--jq", CompatStatus.IMPLEMENTED),
     _e("issue list", "-t/--template", CompatStatus.IMPLEMENTED),
-    _e(
-        "issue list",
-        "-m",
-        CompatStatus.NOT_IN_CLI,
-        "gh short alias clashes with gc; gc exposes --milestone only",
-    ),
     _e("issue view", "-R/--repo", CompatStatus.IMPLEMENTED),
     _e("issue view", "-w/--web", CompatStatus.IMPLEMENTED),
     _e("issue view", "-c/--comments", CompatStatus.IMPLEMENTED),
-    _e("issue view", "--json", CompatStatus.IMPLEMENTED, "Includes closed from native Issue state."),
+    _e("issue view", "--json", CompatStatus.IMPLEMENTED, "Verified comments and per-emoji reaction totals on request."),
     _e("issue view", "-q/--jq", CompatStatus.IMPLEMENTED),
     _e("issue view", "-t/--template", CompatStatus.IMPLEMENTED),
     _e("issue create", "-R/--repo", CompatStatus.IMPLEMENTED),
@@ -860,10 +921,10 @@ ENTRIES: list[CompatEntry] = [
         "issue create",
         "-T/--template",
         CompatStatus.IMPLEMENTED,
-        "Treated as body template file (PR #91)",
+        "Local body file or explicit .gitcode/.github/.gitee repository template path.",
     ),
-    _e("issue create", "-p/--project", CompatStatus.NOT_IN_CLI, "Project association not implemented"),
-    _e("issue create", "--recover", CompatStatus.NOT_IN_CLI, "Draft recovery not implemented"),
+    _e("issue create", "--type", CompatStatus.IMPLEMENTED, "Enterprise issue_type only."),
+    _e("issue create", "--recover", CompatStatus.IMPLEMENTED, "Confirm a gh or private gc issue JSON draft."),
     _e("issue close", "-R/--repo", CompatStatus.IMPLEMENTED),
     _e("issue close", "-c/--comment", CompatStatus.IMPLEMENTED),
     _e(
@@ -908,8 +969,7 @@ ENTRIES: list[CompatEntry] = [
         "@me resolves before editing; no display-name fallback",
     ),
     _e("issue edit", "--remove-label", CompatStatus.IMPLEMENTED, "Implemented (PR #120)"),
-    _e("issue edit", "--add-project", CompatStatus.NOT_IN_CLI),
-    _e("issue edit", "--remove-project", CompatStatus.NOT_IN_CLI),
+    _e("issue edit", "--type", CompatStatus.IMPLEMENTED, "Enterprise issue_type only."),
     _e("issue reopen", "-R/--repo", CompatStatus.IMPLEMENTED),
     _e("issue reopen", "-c/--comment", CompatStatus.IMPLEMENTED, "Implemented (PR #122)"),
     _e("issue status", "-R/--repo", CompatStatus.IMPLEMENTED, proxy_allowed=False),
@@ -917,7 +977,7 @@ ENTRIES: list[CompatEntry] = [
         "issue status",
         "--json",
         CompatStatus.IMPLEMENTED,
-        "Direct gc: native repository queues only.",
+        "Direct gc: selected summary fields across repository queues, or whole queues. Mentions are null.",
         proxy_allowed=False,
     ),
     _e(
@@ -935,23 +995,12 @@ ENTRIES: list[CompatEntry] = [
         proxy_allowed=False,
     ),
     _e("issue develop", "-R/--repo", CompatStatus.IMPLEMENTED),
-    _e(
-        "issue develop",
-        "-b/--base",
-        CompatStatus.UNSUPPORTED,
-        "No verified atomic create-and-link operation; setting linked branches takes a complete list",
-        unsupported_key="ISSUE_DEVELOP_BASE",
-    ),
-    _e(
-        "issue develop",
-        "-n/--name",
-        CompatStatus.UNSUPPORTED,
-        "No verified atomic create-and-link operation; setting linked branches takes a complete list",
-        unsupported_key="ISSUE_DEVELOP_NAME",
-    ),
-    _e("issue develop", "-c/--checkout", CompatStatus.NOT_IN_CLI),
+    _e("issue develop", "-b/--base", CompatStatus.IMPLEMENTED, "Create from an existing branch."),
+    _e("issue develop", "-n/--name", CompatStatus.IMPLEMENTED, "Create a named remote branch."),
+    _e("issue develop", "--branch-repo", CompatStatus.IMPLEMENTED, "Cross-repository creation skips linking."),
+    _e("issue develop", "-c/--checkout", CompatStatus.IMPLEMENTED, "Check out the verified new commit locally."),
+    _e("issue develop", "--worktree", CompatStatus.IMPLEMENTED, "Create a new worktree at the verified commit."),
     _e("issue develop", "-l/--list", CompatStatus.IMPLEMENTED, "Read the linked branch names"),
-    _e("issue develop", "--branch-repo", CompatStatus.NOT_IN_CLI),
     _e("issue delete", "-R/--repo", CompatStatus.IMPLEMENTED),
     _e("issue delete", "--yes", CompatStatus.IMPLEMENTED),
     # --- pr subcommands ---
@@ -1651,5 +1700,9 @@ ENTRIES: list[CompatEntry] = [
         CompatStatus.IMPLEMENTED,
         "Redirected stdout only; raw terminal output is always refused.",
         proxy_allowed=False,
+    ),
+    *(
+        _e(f"project {verb}", None, CompatStatus.IMPLEMENTED, "Organization Kanban boards.", proxy_allowed=False)
+        for verb in ["list", "view", "field-list", "item-list", "item-add", "item-delete", "close"]
     ),
 ]

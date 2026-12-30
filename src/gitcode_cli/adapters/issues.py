@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import click
 
 from ..client import GitCodeClient
+from ..config import valid_login
 from ..errors import APIError, GCError
 from ..services import IssueService, UserService
 from ..services.issue_status import status as repository_issue_status
 from ._current_user import resolve_me
 from .base import AdapterActionResult
 from .capabilities import capability_message, unsupported
+from .issue_actions import IssueUploads, verify_issue
 
 
 def _normalize_multi_values(values: tuple[str, ...] | None) -> str | None:
@@ -22,8 +25,85 @@ def _normalize_multi_values(values: tuple[str, ...] | None) -> str | None:
 def _normalize_labels(labels: tuple[str, ...] | None) -> tuple[str, ...] | None:
     if not labels:
         return None
-    normalized = tuple(label.strip() for label in labels if label.strip())
+    normalized = tuple(dict.fromkeys(part.strip() for label in labels for part in label.split(",") if part.strip()))
     return normalized or None
+
+
+def issue_type_name(item: dict) -> str | None:
+    detail = item.get("issue_type_detail")
+    title = detail.get("title") if isinstance(detail, dict) else None
+    value = title or item.get("issue_type")
+    return value if isinstance(value, str) and value else None
+
+
+def reaction_groups(service: IssueService, owner: str, repo: str, number: str) -> list[dict]:
+    types = {
+        "like": "THUMBS_UP",
+        "dislike": "THUMBS_DOWN",
+        "smile": "LAUGH",
+        "party": "HOORAY",
+        "confused": "CONFUSED",
+        "love": "HEART",
+        "rocket": "ROCKET",
+        "eyes": "EYES",
+    }
+    counts = dict.fromkeys(types.values(), 0)
+    for row in service.list_reactions(owner, repo, number):
+        name = row.get("emoji_name")
+        if not isinstance(name, str) or name not in types:
+            raise APIError("Unrecognized issue reaction; no partial totals were printed.")
+        counts[types[name]] += 1
+    return [{"content": key, "users": {"totalCount": count}} for key, count in counts.items()]
+
+
+def validate_mention(value: str | None) -> None:
+    if value is not None and not valid_login(value.removeprefix("@")):
+        raise click.UsageError("--mention expects a GitCode login or @me.")
+
+
+def _mention_pattern(value: str | None) -> re.Pattern[str] | None:
+    if value is None:
+        return None
+    login = value.removeprefix("@")
+    validate_mention(value)
+    return re.compile(rf"(?<![\w.@+-])@{re.escape(login)}(?![\w-]|\.[\w-])", re.IGNORECASE)
+
+
+def _mentions(item: dict, pattern: re.Pattern[str] | None) -> bool:
+    return pattern is None or any(
+        isinstance(text, str) and pattern.search(text)
+        for text in (item.get("title"), item.get("body") or item.get("description"))
+    )
+
+
+def _apply_search(params: dict, search: str | None) -> set[str]:
+    """Translate known repository qualifiers and return the filters that require local checks."""
+    local: set[str] = set()
+    words = []
+    tokens = (search or "").split()
+    for word in tokens:
+        if word in {"sort:created-asc", "sort:created-desc", "sort:updated-asc", "sort:updated-desc"}:
+            params["sort"], params["direction"] = word[5:].split("-")
+        elif word == "no:milestone":
+            if params["milestone"] not in (None, "none"):
+                raise click.UsageError("no:milestone conflicts with --milestone.")
+            params["milestone"] = "none"
+        elif word in {"no:assignee", "no:label"}:
+            local.add(word)
+        else:
+            words.append(word)
+    if len(words) != len(tokens):
+        params["search"] = " ".join(words) or None
+    return local
+
+
+def _assignee_values(value: str | tuple[str, ...] | None) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    names = _normalize_labels((value,) if isinstance(value, str) else value)
+    if not names or any(name.startswith("@") and name != "@me" for name in names):
+        raise click.UsageError("Specify GitCode logins or @me as assignees.")
+    return names
 
 
 def _extract_label_names(issue: dict[str, Any] | None) -> list[str]:
@@ -188,10 +268,12 @@ class IssueAdapter:
         mention: str | None,
         search: str | None,
         limit: int | None,
+        issue_type: str | None = None,
     ) -> Any:
-        if mention is not None:
-            raise unsupported("ISSUE_LIST_MENTION")
-        author, assignee = resolve_me(self.user_service, author, assignee)
+        labels = _normalize_labels(labels)
+        validate_mention(mention)
+        author, assignee, mention = resolve_me(self.user_service, author, assignee, mention)
+        pattern = _mention_pattern(mention)
         params = {
             "state": state,
             "labels": _normalize_multi_values(labels),
@@ -201,27 +283,30 @@ class IssueAdapter:
             "milestone": milestone,
             "search": search,
         }
-        needs_and_filter = bool(labels) and len(labels) > 1
+        local = _apply_search(params, search)
         per_page = 100 if limit is None else min(limit, 100)
         items: list[Any] = []
         page = 1
+        previous = None
         while True:
             page_items = _as_list(self.service.list(owner, repo, **params, page=page, per_page=per_page))
             if not page_items:
                 break
-            items.extend(page_items)
-            if len(page_items) < per_page:
+            if page_items == previous:
+                raise APIError("Repeated issue list page; results are incomplete.")
+            previous = page_items
+            items.extend(
+                item
+                for item in page_items
+                if _matches_all_labels(item, labels)
+                and _mentions(item, pattern)
+                and (issue_type is None or (issue_type_name(item) or "").casefold() == issue_type.casefold())
+                and ("no:assignee" not in local or not (item.get("assignee") or item.get("assignees")))
+                and ("no:label" not in local or not item.get("labels"))
+            )
+            if len(page_items) < per_page or (limit is not None and len(items) >= limit):
                 break
-            if limit is not None:
-                if needs_and_filter:
-                    matched = sum(1 for item in items if _matches_all_labels(item, labels))
-                else:
-                    matched = len(items)
-                if matched >= limit:
-                    break
             page += 1
-        if needs_and_filter:
-            items = [item for item in items if _matches_all_labels(item, labels)]
         if limit is not None:
             return items[:limit]
         return items
@@ -236,8 +321,12 @@ class IssueAdapter:
         assignee: str | None,
         labels: tuple[str, ...] | None,
         milestone: str | None,
+        issue_type: str | None = None,
+        template_path: str | None = None,
+        uploads: IssueUploads | None = None,
     ) -> dict[str, Any] | None:
-        (assignee,) = resolve_me(self.user_service, assignee)
+        names = resolve_me(self.user_service, *_assignee_values(assignee))
+        assignee = ",".join(dict.fromkeys(name for name in names if name)) or None
         normalized_labels = _normalize_labels(labels)
         if normalized_labels:
             available_labels = _extract_label_options(self._list_all_labels(owner, repo))
@@ -250,6 +339,9 @@ class IssueAdapter:
             if not milestone.strip().isdigit():
                 milestones = self._list_all_milestones(owner, repo)
             milestone_number = _resolve_milestone_number(milestones, milestone)
+        if uploads:
+            uploads.verify_repository()
+            body = uploads.append(body)
         return self.service.create(
             owner,
             repo,
@@ -258,6 +350,8 @@ class IssueAdapter:
             assignee=assignee,
             labels=_normalize_multi_values(normalized_labels),
             milestone=milestone_number,
+            **({"issue_type": issue_type} if issue_type is not None else {}),
+            **({"template_path": template_path} if template_path is not None else {}),
         )
 
     def close_issue(
@@ -272,7 +366,7 @@ class IssueAdapter:
         if reason is not None:
             raise unsupported("ISSUE_CLOSE_REASON")
         current = self.service.get(owner, repo, number)
-        if current and current.get("state") == "closed":
+        if current and str(current.get("state")).lower() in {"closed", "close"}:
             if comment:
                 self.service.comment(owner, repo, number, comment)
                 return AdapterActionResult(item=current, message="already_closed_commented")
@@ -295,6 +389,7 @@ class IssueAdapter:
         body: str | None,
         delete_last: bool,
         create_if_none: bool,
+        uploads: IssueUploads | None = None,
     ) -> AdapterActionResult:
         comment = self._find_last_owned_comment(owner, repo, number)
         if delete_last:
@@ -302,11 +397,13 @@ class IssueAdapter:
                 raise click.ClickException(capability_message("ISSUE_COMMENT_LAST_NOT_FOUND"))
             self.service.delete_comment(owner, repo, comment["id"])
             return AdapterActionResult(item=comment, message="deleted")
-        if comment is None:
-            if create_if_none:
-                item = self.service.comment(owner, repo, number, body or "")
-                return AdapterActionResult(item=item, message="created")
+        if comment is None and not create_if_none:
             raise click.ClickException(capability_message("ISSUE_COMMENT_LAST_NOT_FOUND"))
+        if uploads:
+            body = uploads.append(body, comment)
+        if comment is None:
+            item = self.service.comment(owner, repo, number, body or "")
+            return AdapterActionResult(item=item, message="created")
         item = self.service.update_comment(owner, repo, comment["id"], body or "")
         return AdapterActionResult(item=item, message="edited")
 
@@ -317,20 +414,24 @@ class IssueAdapter:
             current_user = self.user_service.current()
         except APIError as exc:
             raise click.ClickException(capability_message("ISSUE_COMMENT_OWNERSHIP_UNVERIFIABLE")) from exc
-        current_login = _extract_login(current_user)
-        if not current_login:
+        current_login = current_user.get("login") if isinstance(current_user, dict) else None
+        if not isinstance(current_login, str) or not current_login.strip():
             raise click.ClickException(capability_message("ISSUE_COMMENT_OWNERSHIP_UNVERIFIABLE"))
-        comments = self.service.list_comments(owner, repo, number) or []
-        for comment in reversed(comments):
-            if not isinstance(comment, dict):
-                continue
-            if _extract_login(comment) == current_login:
-                return comment
-        return None
+        comments = self.service.list_all_comments(owner, repo, number)
+        owned = []
+        for comment in comments:
+            actor = comment.get("user") or comment.get("author")
+            login = actor.get("login") if isinstance(actor, dict) else None
+            identity = str(comment.get("id"))
+            if not login or not identity.isascii() or not identity.isdecimal():
+                raise click.ClickException(capability_message("ISSUE_COMMENT_OWNERSHIP_UNVERIFIABLE"))
+            if login == current_login:
+                owned.append(comment)
+        return max(owned, key=lambda item: int(item["id"]), default=None)
 
     def reopen_issue(self, owner: str, repo: str, number: str, *, comment: str | None = None) -> AdapterActionResult:
         current = self.service.get(owner, repo, number)
-        if current and current.get("state") == "open":
+        if current and str(current.get("state")).lower() in {"open", "opened"}:
             return AdapterActionResult(item=current, message="already_open")
         item = self.service.update(owner, repo, number, state="reopen", title=self._current_title(current))
         if comment:
@@ -349,30 +450,43 @@ class IssueAdapter:
         *,
         title: str | None,
         body: str | None,
-        add_assignee: str | None,
+        add_assignee: str | tuple[str, ...] | None,
         add_labels: tuple[str, ...] | None,
-        remove_assignee: str | None,
+        remove_assignee: str | tuple[str, ...] | None,
         remove_labels: tuple[str, ...] | None,
-        milestone: int | None,
+        milestone: int | str | None,
         remove_milestone: bool,
+        issue_type: str | None = None,
+        uploads: IssueUploads | None = None,
     ) -> dict[str, Any] | None:
-        add_assignee, remove_assignee = resolve_me(self.user_service, add_assignee, remove_assignee)
+        additions = _assignee_values(add_assignee)
+        removals = _assignee_values(remove_assignee)
+        names = resolve_me(self.user_service, *additions, *removals)
+        add_labels = _normalize_labels(add_labels)
+        remove_labels = _normalize_labels(remove_labels)
+        if isinstance(milestone, str):
+            milestones = [] if milestone.strip().isdigit() else self._list_all_milestones(owner, repo)
+            milestone = _resolve_milestone_number(milestones, milestone)
         current = (
             self.service.get(owner, repo, number)
-            if title is None or remove_assignee is not None or add_labels or remove_labels
+            if title is None or names or add_labels or remove_labels or uploads
             else None
         )
-        data: dict[str, Any] = {k: v for k, v in {"title": title, "body": body}.items() if v is not None}
+        fields = {"title": title, "body": body, "issue_type": issue_type}
+        data: dict[str, Any] = {k: v for k, v in fields.items() if v is not None}
         empty_label_edit: tuple[dict[str, Any] | None, set[str]] | None = None
 
-        if add_assignee is not None:
-            data["assignee"] = add_assignee
-        if remove_assignee is not None:
-            remaining = [name for name in _extract_assignee_names(current) if name != remove_assignee]
-            data["assignee"] = ",".join(remaining)
+        if names:
+            # Keep the scalar SDK replacement convention; CLI additions are repeatable.
+            existing_names = [] if isinstance(add_assignee, str) and not removals else _extract_assignee_names(current)
+            removed_names = set(names[len(additions) :])
+            merged_names = dict.fromkeys([*existing_names, *names[: len(additions)]])
+            data["assignee"] = ",".join(name for name in merged_names if name and name not in removed_names)
 
         if add_labels or remove_labels:
             existing = _extract_label_names(current)
+            if any("," in name for name in existing):
+                raise click.ClickException("Cannot safely remove labels: require individual names without commas.")
             removed = {label.strip() for label in remove_labels or () if label.strip()}
             merged: list[str] = []
             seen: set[str] = set()
@@ -386,16 +500,38 @@ class IssueAdapter:
             else:
                 empty_label_edit = (current, removed)
 
-        if milestone is not None:
-            data["milestone"] = milestone
-        if remove_milestone:
-            data["milestone"] = 0
+        if milestone is not None or remove_milestone:
+            data["milestone"] = 0 if remove_milestone else milestone
+        if uploads:
+            self._attach_edit(uploads, number, current, data, remove_labels)
         if empty_label_edit is not None:
             current, removed = empty_label_edit
             return self._edit_without_labels(owner, repo, number, current=current, removed=removed, data=data)
         if "title" not in data:
             data["title"] = self._current_title(current)
         return self.service.update(owner, repo, number, **data)
+
+    def _attach_edit(
+        self,
+        uploads: IssueUploads,
+        number: str,
+        current: dict | None,
+        data: dict,
+        remove_labels: tuple[str, ...] | None,
+    ) -> None:
+        verify_issue(current, uploads.owner, uploads.repo, number)
+        if "labels" in data and not isinstance((current or {}).get("labels"), (str, list)):
+            raise click.ClickException("Cannot verify existing labels before upload.")
+        if "title" not in data:
+            data["title"] = self._current_title(current)
+        if remove_labels:
+            try:
+                _label_names_for_removal(current)
+            except ValueError as exc:
+                raise click.ClickException("Cannot verify labels before upload.") from exc
+            if any(label in {".", ".."} for label in remove_labels):
+                raise click.UsageError("Invalid label for removal.")
+        data["body"] = uploads.append(data.get("body"), current)
 
     @staticmethod
     def _current_title(current: Any) -> str:

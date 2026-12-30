@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import json as jsonlib
 import re
 from typing import Any, Literal
-from urllib.parse import urljoin
+from urllib.parse import quote, unquote, urljoin
 
 import httpx
 
 from ._redact import redact, redacted_transport
 from .errors import APIError, ConfigError, NetworkError
 from .rest_api import validate_bearer_target
+from .transport import ResponseTooLargeError, read_response_bytes
 
 BASE_URL = "https://api.gitcode.com/api/v5/"
 ISSUE_STATUS_PAGE_SIZE = 50
@@ -167,6 +169,45 @@ class GitCodeClient:
 
     def get(self, path: str, *, params: dict[str, Any] | None = None) -> Any | None:
         return self.request("GET", path, params=params)
+
+    def upload_attachment(self, owner: str, repo: str, filename: str, content: bytes) -> dict[str, Any]:
+        """CLI-only multipart write; never forward credentials or replay an upload."""
+        if (
+            self.base_url.rstrip("/") != BASE_URL.rstrip("/")
+            or not self.token
+            or any(not ISSUE_STATUS_LOGIN.fullmatch(part) for part in (*owner.split("/"), repo))
+        ):
+            raise ConfigError("Attachment upload requires a valid GitCode repository and token.")
+        url = f"{BASE_URL}repos/{quote(owner, safe='')}/{repo}/file/upload"
+        try:
+            with redacted_transport(self.token):
+                request = httpx.Request(
+                    "POST",
+                    url,
+                    params={"access_token": self.token},
+                    headers={"Accept": "application/json", "Accept-Encoding": "identity"},
+                    files={"file": (filename, content, "application/octet-stream")},
+                )
+                response = self._client.send(request, auth=None, follow_redirects=False, stream=True)
+                try:
+                    if response.status_code != 200:
+                        raise APIError("Attachment upload failed.", response.status_code)
+                    if response.headers.get("content-encoding", "identity").lower() != "identity":
+                        raise APIError("Unexpected attachment response encoding.")
+                    raw = read_response_bytes(response, max_response_bytes=64 * 1024)
+                finally:
+                    response.close()
+            data = jsonlib.loads(raw)
+        except (httpx.HTTPError, httpx.InvalidURL, OSError):
+            raise NetworkError("Attachment upload transport failed.") from None
+        except (ValueError, RecursionError, ResponseTooLargeError):
+            raise APIError("Invalid attachment response.") from None
+        if not isinstance(data, dict) or any(
+            isinstance(value, str) and self.token in unquote(value)
+            for value in (data.get("full_path"), data.get("path"))
+        ):
+            raise APIError("Unsafe attachment response.")
+        return data
 
     def read_issue_status_page(self, endpoint: str, params: dict[str, str]) -> tuple[Any, httpx.Headers, httpx.URL]:
         """Bounded bearer-only SDK read using this client's existing HTTP transport."""

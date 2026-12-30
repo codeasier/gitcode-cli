@@ -452,6 +452,31 @@ def test_unexhausted_page_limit_fails_without_partial_results(run, monkeypatch):
     assert result.exit_code == 1 and "page limit" in result.output and "Assigned" not in result.output
 
 
+def test_gh_issue_field_projection_is_explicit_and_sanitized(run):
+    row = {
+        **ROW,
+        "body": "Only on request " + TOKEN,
+        "updated_at": "2026-02-12",
+        "issue_type_detail": {"title": "Bug", "id": 3},
+        "comments": 4,
+        "milestone": {"title": "Next", "due_on": "2027-01-01", "private": "omit"},
+    }
+    result = run(
+        ["issue", "status", "--json", "number,author,assignees,body,comments,issueType,milestone,updatedAt"],
+        METADATA,
+        USER,
+        page("assignee", 1, [row]),
+        page("assignee", 2, []),
+        page("creator", 1, []),
+    )
+    assert result.exit_code == 0, result.output
+    item = json.loads(result.output)["assigned"][0]
+    assert item["author"]["login"] == item["assignees"][0]["login"] == "alice"
+    assert item["body"] == "Only on request [REDACTED]" and item["comments"] == 4
+    assert item["issueType"] == {"name": "Bug", "id": 3} and item["updatedAt"] == "2026-02-12"
+    assert item["milestone"]["dueOn"] == "2027-01-01" and "private" not in item["milestone"]
+
+
 def test_null_mentions_is_not_an_empty_result(run):
     result = run(
         ["issue", "status", "--json", "mentioned"], METADATA, USER, page("assignee", 1, []), page("creator", 1, [])
@@ -474,7 +499,7 @@ def test_safe_display_and_no_raw_response(run):
 @pytest.mark.parametrize(
     "args",
     [
-        ["issue", "list", "--mention", "alice"],
+        ["issue", "list", "--mention", "invalid/login"],
         ["issue", "list", "--web", "--mention", "@me"],
         ["issue", "status", "--json", "unknown"],
         ["issue", "status", "-R", "other/repo"],

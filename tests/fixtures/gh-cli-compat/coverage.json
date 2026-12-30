@@ -15,7 +15,15 @@
       "close",
       "comment",
       "edit",
-      "reopen"
+      "reopen",
+      "status",
+      "delete",
+      "develop",
+      "lock",
+      "unlock",
+      "pin",
+      "unpin",
+      "transfer"
     ],
     "pr": [
       "list",
@@ -82,42 +90,7 @@
         }
       ]
     },
-    "issue": {
-      "create": [
-        {
-          "name": "-p",
-          "reason": "git protocol selection is not implemented by gc issue create"
-        },
-        {
-          "name": "--recover",
-          "reason": "draft recovery is not implemented by gc issue create"
-        },
-        {
-          "name": "-T",
-          "reason": "template selection is not implemented by gc issue create"
-        }
-      ],
-      "edit": [
-        {
-          "name": "--add-project",
-          "reason": "project association is outside the selected #86 placeholder set"
-        },
-        {
-          "name": "--remove-project",
-          "reason": "project association is outside the selected #86 placeholder set"
-        }
-      ],
-      "list": [
-        {
-          "name": "-m",
-          "reason": "gh short alias differs from gc, which only exposes --milestone"
-        },
-        {
-          "name": "--app",
-          "reason": "GitCode issue API does not support application filtering"
-        }
-      ]
-    },
+    "issue": {},
     "pr": {
       "status": [
         {
@@ -274,10 +247,6 @@
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
           },
-          "project": {
-            "category": "deferred",
-            "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
-          },
           "cache": {
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
@@ -398,6 +367,11 @@
             "category": "wording",
             "reason": "Concise description of personal status.",
             "value": "Show your platform work across repositories"
+          },
+          "project": {
+            "category": "platform",
+            "reason": "GitCode organization dashboard API.",
+            "value": "Work with platform organization dashboards"
           }
         },
         "additional_flags": {
@@ -432,43 +406,43 @@
           "usage": "cli issue <command> [flags]",
           "aliases": []
         },
-        "missing_flags": {
-          "-R": {
-            "category": "semantics",
-            "reason": "gc accepts repository selection at the root or concrete subcommand, not on this intermediate group."
-          },
-          "--repo": {
-            "category": "semantics",
-            "reason": "gc accepts repository selection at the root or concrete subcommand, not on this intermediate group."
-          }
-        },
         "additional_commands": {
           "related-prs": {
             "category": "extension",
             "reason": "GitCode returns associated pull requests; the relation does not establish that a PR closes the issue.",
             "value": "List platform-native PR associations observed for an issue"
+          },
+          "artifact": {
+            "category": "deferred",
+            "reason": "gh 2.108.0 syntax; no verified GitCode API.",
+            "value": "Manage issue artifacts (unavailable)"
           }
         },
-        "missing_commands": {
+        "changed_commands": {
           "lock": {
-            "category": "deferred",
-            "reason": "This gh subcommand is not currently exposed by gc; this fixture records the gap without claiming platform support or implementing it."
+            "category": "platform",
+            "reason": "No verified API.",
+            "value": "Lock issue conversation (unavailable)"
           },
           "pin": {
-            "category": "deferred",
-            "reason": "This gh subcommand is not currently exposed by gc; this fixture records the gap without claiming platform support or implementing it."
+            "category": "platform",
+            "reason": "No verified API.",
+            "value": "Pin an issue (unavailable)"
           },
           "transfer": {
-            "category": "deferred",
-            "reason": "This gh subcommand is not currently exposed by gc; this fixture records the gap without claiming platform support or implementing it."
+            "category": "platform",
+            "reason": "No verified API.",
+            "value": "Transfer issue to another repository (unavailable)"
           },
           "unlock": {
-            "category": "deferred",
-            "reason": "This gh subcommand is not currently exposed by gc; this fixture records the gap without claiming platform support or implementing it."
+            "category": "platform",
+            "reason": "No verified API.",
+            "value": "Unlock issue conversation (unavailable)"
           },
           "unpin": {
-            "category": "deferred",
-            "reason": "This gh subcommand is not currently exposed by gc; this fixture records the gap without claiming platform support or implementing it."
+            "category": "platform",
+            "reason": "No verified API.",
+            "value": "Unpin an issue (unavailable)"
           }
         }
       },
@@ -479,21 +453,47 @@
             "cli issue new"
           ]
         },
-        "missing_flags": {
-          "-p": {
-            "category": "deferred",
-            "reason": "GitHub project association is not exposed by gc create."
-          },
-          "--project": {
-            "category": "deferred",
-            "reason": "GitHub project association is not exposed by gc create."
-          },
-          "--recover": {
-            "category": "deferred",
-            "reason": "Recovery of prior create input is not implemented by gc."
-          }
-        },
         "additional_flags": {
+          "--attach": {
+            "category": "platform",
+            "reason": "GitCode uploads append Markdown links.",
+            "value": {
+              "target": "--attach",
+              "takes_value": true
+            }
+          },
+          "--blocked-by": {
+            "category": "deferred",
+            "reason": "gh 2.108.0 syntax only.",
+            "value": {
+              "target": "--blocked-by",
+              "takes_value": true
+            }
+          },
+          "--blocking": {
+            "category": "deferred",
+            "reason": "gh 2.108.0 syntax only.",
+            "value": {
+              "target": "--blocking",
+              "takes_value": true
+            }
+          },
+          "--parent": {
+            "category": "deferred",
+            "reason": "gh 2.108.0 syntax only.",
+            "value": {
+              "target": "--parent",
+              "takes_value": true
+            }
+          },
+          "--type": {
+            "category": "platform",
+            "reason": "Enterprise issue type from gh 2.108.0.",
+            "value": {
+              "target": "--type",
+              "takes_value": true
+            }
+          },
           "--json": {
             "category": "extension",
             "reason": "gc create additionally supports JSON output selection.",

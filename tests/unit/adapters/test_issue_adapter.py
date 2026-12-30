@@ -380,7 +380,7 @@ class TestIssueAdapter:
 
     def test_manage_comment_history_edits_last_owned_comment(self, adapter, service, user_service):
         user_service.current.return_value = {"login": "alice"}
-        service.list_comments.return_value = [
+        service.list_all_comments.return_value = [
             {"id": 1, "user": {"login": "bob"}},
             {"id": 2, "user": {"login": "alice"}},
         ]
@@ -400,7 +400,7 @@ class TestIssueAdapter:
 
     def test_manage_comment_history_creates_when_none_and_allowed(self, adapter, service, user_service):
         user_service.current.return_value = {"login": "alice"}
-        service.list_comments.return_value = [{"id": 1, "user": {"login": "bob"}}]
+        service.list_all_comments.return_value = [{"id": 1, "user": {"login": "bob"}}]
         service.comment.return_value = {"id": 3, "html_url": "https://example.com/comments/3"}
 
         result = adapter.manage_comment_history(
@@ -417,7 +417,7 @@ class TestIssueAdapter:
 
     def test_manage_comment_history_deletes_last_owned_comment(self, adapter, service, user_service):
         user_service.current.return_value = {"login": "alice"}
-        service.list_comments.return_value = [{"id": 2, "author": {"login": "alice"}}]
+        service.list_all_comments.return_value = [{"id": 2, "author": {"login": "alice"}}]
 
         result = adapter.manage_comment_history(
             "owner",
@@ -570,17 +570,17 @@ class TestIssueAdapter:
         assert result.message == "Opening issue #42 in the browser instead."
         assert result.warning == "Note: 'issue develop' does not create a local branch on GitCode."
 
-    def test_mentions_rejected_before_identity_or_issue_requests(self, adapter, service, user_service):
-        with pytest.raises(click.ClickException, match="no verified repository issue mention filter"):
+    def test_invalid_mentions_rejected_before_issue_requests(self, adapter, service, user_service):
+        with pytest.raises(click.UsageError, match="--mention expects"):
             adapter.list_issues(
                 "o",
                 "r",
                 state="open",
                 labels=None,
-                author="@me",
+                author=None,
                 assignee=None,
                 milestone=None,
-                mention="bob",
+                mention="bob/other",
                 search=None,
                 limit=5,
             )

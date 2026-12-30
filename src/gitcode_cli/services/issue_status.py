@@ -327,7 +327,43 @@ def _row(row: Any, repo: tuple[str, int], actor: tuple[str, str], group: str, to
     }
 
 
-def status(owner: str, name: str, token: str, *, read_page: StatusPageReader | None = None) -> dict:
+def _selected_details(row: dict, fields: set[str], token: str) -> dict:
+    """Only extract explicitly requested fields; raw response objects never leave this reader."""
+    data: dict = {}
+
+    def scalar(value: Any) -> Any:
+        if isinstance(value, str):
+            return _text(value, token)
+        return value if type(value) is int else None
+
+    def record(value: Any, keys: tuple[str, ...]) -> dict | None:
+        if not isinstance(value, dict):
+            return None
+        return {key: scalar(value[key]) for key in keys if key in value}
+
+    actor_keys = ("id", "login", "name")
+    if "author" in fields:
+        data["user"] = record(row.get("user"), actor_keys)
+    if "assignees" in fields:
+        people = row.get("assignees")
+        if isinstance(people, list):
+            data["assignees"] = [record(person, actor_keys) for person in people]
+        elif "assignee" in row:
+            data["assignee"] = record(row["assignee"], actor_keys)
+    if "issueType" in fields:
+        data["issue_type"] = scalar(row.get("issue_type"))
+        data["issue_type_detail"] = record(row.get("issue_type_detail"), ("id", "title"))
+    if "milestone" in fields:
+        data["milestone"] = record(row.get("milestone"), ("number", "title", "description", "state", "due_on"))
+    for field, native in (("updatedAt", "updated_at"), ("body", "body"), ("comments", "comments")):
+        if field in fields:
+            data[native] = scalar(row.get(native))
+    return data
+
+
+def status(
+    owner: str, name: str, token: str, *, read_page: StatusPageReader | None = None, fields: set[str] | None = None
+) -> dict:
     validate_target(owner, name, None)
     if not token:
         raise APIError("Issue status requires authentication. Run 'gc auth login'.")
@@ -371,6 +407,8 @@ def status(owner: str, name: str, token: str, *, read_page: StatusPageReader | N
                 raise APIError("Issue status exceeded the page limit; no partial report was printed.")
             for item in items:
                 row = _row(item, identity, actor, group, token)
+                if fields:
+                    row.update(_selected_details(item, fields, token))
                 number, uid = int(row["number"]), row["id"]
                 if number in seen or numbers.setdefault(number, uid) != uid or ids.setdefault(uid, number) != number:
                     raise APIError("Duplicate or conflicting issue identity during pagination.")

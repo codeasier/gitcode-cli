@@ -10,6 +10,9 @@
 - [Test architecture](../../tests/README.md) — test layers and intent
 - [Roadmap](../../ROADMAP.md) — planned features and remaining gaps
 - [Compatibility notes](gh-compatibility.md) — aligned `gh` behaviors and GitCode differences
+- [Command guide](gh-compatibility.md#command-guide) · [gh 2.108.0 comparison and sources](../gh-2.108.0.md)
+- [Direct REST requests and caching](gitcode-rest-cli.md) · [JSON output](json-output.md) · [Fork sync](repo-sync.md)
+- [PR checks and workflows](actions-evidence.md) · [Artifact downloads and extraction](actions-artifacts.md)
 - [Release workflows](release-cli.md) — list, view, publish and transfer attachments
 - [Global search](global-search.md)
 - [Repository task labels](task-labels.md)

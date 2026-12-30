@@ -1,0 +1,177 @@
+{
+  "agent-task": null,
+  "agent-task create": null,
+  "agent-task list": null,
+  "agent-task view": null,
+  "api": [
+    "-p,--preview"
+  ],
+  "attestation": null,
+  "attestation download": null,
+  "attestation trusted-root": null,
+  "attestation verify": null,
+  "auth login": [
+    "-c,--clipboard",
+    "--no-expiring",
+    "-s,--scopes"
+  ],
+  "auth refresh": [
+    "-c,--clipboard",
+    "--expiring",
+    "-r,--remove-scopes",
+    "--reset-scopes",
+    "-s,--scopes"
+  ],
+  "auth status": [
+    "-t,--show-token"
+  ],
+  "cache": null,
+  "cache delete": null,
+  "cache list": null,
+  "codespace": null,
+  "codespace code": null,
+  "codespace cp": null,
+  "codespace create": null,
+  "codespace delete": null,
+  "codespace edit": null,
+  "codespace jupyter": null,
+  "codespace list": null,
+  "codespace logs": null,
+  "codespace ports": null,
+  "codespace ports forward": null,
+  "codespace ports visibility": null,
+  "codespace rebuild": null,
+  "codespace ssh": null,
+  "codespace stop": null,
+  "codespace view": null,
+  "copilot": null,
+  "discussion create": [
+    "-l,--label"
+  ],
+  "discussion edit": [
+    "--add-label",
+    "--remove-label"
+  ],
+  "extension create": [
+    "--hash-algorithm",
+    "--precompiled"
+  ],
+  "gist": null,
+  "gist clone": null,
+  "gist create": null,
+  "gist delete": null,
+  "gist edit": null,
+  "gist list": null,
+  "gist rename": null,
+  "gist view": null,
+  "gpg-key": null,
+  "gpg-key add": null,
+  "gpg-key delete": null,
+  "gpg-key list": null,
+  "label create": [
+    "-d,--description"
+  ],
+  "label edit": [
+    "-d,--description"
+  ],
+  "project copy": null,
+  "project create": null,
+  "project delete": null,
+  "project edit": null,
+  "project field-create": null,
+  "project field-delete": null,
+  "project item-archive": null,
+  "project item-create": null,
+  "project item-edit": null,
+  "project link": null,
+  "project mark-template": null,
+  "project unlink": null,
+  "repo autolink": null,
+  "repo autolink create": null,
+  "repo autolink delete": null,
+  "repo autolink list": null,
+  "repo autolink view": null,
+  "repo clone": [
+    "-u"
+  ],
+  "repo create": [
+    "--include-all-branches",
+    "-t,--team"
+  ],
+  "repo delete": [
+    "--accept-cascading-deletion-of-private-forks"
+  ],
+  "repo deploy-key": null,
+  "repo deploy-key add": null,
+  "repo deploy-key delete": null,
+  "repo deploy-key list": null,
+  "repo edit": [
+    "--allow-update-branch",
+    "--enable-advanced-security",
+    "--enable-auto-merge",
+    "--enable-merge-commit",
+    "--enable-projects",
+    "--enable-rebase-merge",
+    "--enable-secret-scanning",
+    "--enable-secret-scanning-push-protection",
+    "--squash-merge-commit-message",
+    "--template"
+  ],
+  "repo sync": [
+    "--force"
+  ],
+  "ruleset list": [
+    "-o,--org",
+    "-p,--parents"
+  ],
+  "ruleset view": [
+    "-o,--org",
+    "-p,--parents"
+  ],
+  "run cancel": [
+    "--force"
+  ],
+  "run delete": null,
+  "run rerun": [
+    "-d,--debug"
+  ],
+  "search issues": [
+    "--app",
+    "--interactions",
+    "--locked",
+    "--no-project",
+    "--project",
+    "--reactions",
+    "--team-mentions"
+  ],
+  "search prs": [
+    "--app",
+    "--checks",
+    "--interactions",
+    "--locked",
+    "--no-project",
+    "--project",
+    "--reactions",
+    "--review",
+    "--review-requested",
+    "--reviewed-by",
+    "--team-mentions"
+  ],
+  "search repos": [
+    "--followers",
+    "--good-first-issues",
+    "--help-wanted-issues",
+    "--size"
+  ],
+  "secret": null,
+  "secret delete": null,
+  "secret list": null,
+  "secret set": null,
+  "variable": null,
+  "variable delete": null,
+  "variable get": null,
+  "variable list": null,
+  "variable set": null,
+  "workflow disable": null,
+  "workflow enable": null
+}

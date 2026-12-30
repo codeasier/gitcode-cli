@@ -4,6 +4,36 @@
 
 `pygitcode` 目标是尽量让 `gh` 用户以熟悉的方式使用 GitCode CLI，同时适配 GitCode API 的实际行为。
 
+## 命令指南
+
+用 `gc version`、`gc help reference` 和 `gc 命令 --help` 核对已安装版本。`gc compat list`、`gc compat stats` 和 `gc compat report --stdout` 查看已登记条目；上游完整范围见 [gh 2.108.0 对照与来源](../gh-2.108.0.md)。帮助也列出 `issue artifact` 等不可用操作。下列示例直接调用 `gc`，代理能否转发需单独判断。
+
+| 任务 | 入口与限制 |
+| --- | --- |
+| 查找工作 | `gc status --org acme` 在本地筛选跨仓快照，包括最多 100 条指派给我的 Issue 和每类最多 100 条未读通知，读取不会标为已读。`gc browse '!42' -R OWNER/REPO -n` 打印 PR 地址；用 `42` 表示 Issue。未指定 ref 的文件路径可能需要查询仓库元数据。 |
+| 保护规则与看板 | `gc ruleset list -R OWNER/REPO` 列出仓库分支保护；`view` 按精确规则模式查找，`check` 查询已有分支。`gc project list --owner acme --format json` 使用[组织看板](community-commands.md)，编号为 `iid`。 |
+| 本地配置 | `gc config list` 查看非敏感偏好，主机设置优先于全局设置。编辑器和浏览器只配置可信程序。`gc alias set mine 'pr list --author @me'` 定义参数别名。`gc completion --help` 查看支持的 shell；`gc preview prompter` 用示例数据试用提示，不保存。`gc licenses` 查看第三方许可，`gc repo license list` 和 `gc repo gitignore list` 查看内置模板子集。 |
+| 密钥管理 | `gc ssh-key list` 查看账号认证密钥。只添加 OpenSSH **公钥**，删除时核对数字 ID。[PAT 登录与 Git 凭据助手](auth-accounts.md)单独配置。 |
+| 观察 PR | `gc event listen` 每 5 秒轮询一次，首次快照后按观察到的变化生成 CloudEvents，可能遗漏中间变化。`event subscription` 仅保存 24 小时有效的本地预设，须自行运行 `gc event listen --subscription ID`，没有托管 webhook 或后台监听。 |
+| 扩展与技能 | `gc extension search` 查找候选仓库。GitCode 下载副本仅供审阅，不可执行；`extension exec` 执行受信任的本地脚本。先用 `gc skill preview` 审阅指令；POSIX 安装副本虽无执行位，仍可能影响 Agent 行为。`skill update --all` 逐项确认替换。`skill publish --dry-run` 只做本地检查，实际发布会为已有标签创建发行版。 |
+
+`gc auth login --web` 打开 PAT 页面并核验手动粘贴的令牌。`gc auth refresh` 手动替换已保存的当前账号 PAT，要求登录名相同，不撤销旧令牌。详见[账号安全说明](auth-accounts.md)。`gc config set git_protocol ssh --host gitcode.com` 仅影响克隆和新增远端。设置 `prompt disabled` 禁用交互提示；将 `editor` 或 `browser` 设为空值恢复默认。
+
+`gc issue edit` 在同一仓库逐项更新，后续失败不会撤销先前写入。Issue 提交失败后可能在 `~/.config/gc/issue-drafts` 留下私有明文草稿。使用 `issue create --recover` 前先检查是否已创建 Issue，用完删除不再需要的草稿。`pr create --recover` 读取标题和正文。另见[人员指派](current-user.md)、[JSON 回读](json-output.md)与[拒绝写入和部分失败](unverified-mutations.md)。
+
+Issue 和 PR 的 `create --project TITLE`、`edit --add-project TITLE` / `--remove-project TITLE` 按组织看板精确标题匹配。多个看板请重复传参，已关闭看板也参与重名检查。`--attach FILE` 上传文件并追加 Markdown 链接。**正文提交失败后附件可能已上传，看板更新失败时 Issue 或 PR 可能已写入。** 提交前查看[上传限制与目标要求](unverified-mutations.md#附件与看板关联)。
+
+`gc issue develop 42` 默认打开 Issue 网页。`--list` 仅读取原生关联。只要传入 `--base`、`--name`、`--branch-repo`、`--checkout` 或 `--worktree` 之一，就会**创建远端分支**（默认从目标仓库默认分支创建 `issue-42`）。如需本地检出，可选干净的本地克隆或新工作树，二者互斥。跨仓创建不关联 Issue。
+
+`gc co` 是 `pr checkout` 的别名。`--worktree PATH` 创建关联工作树；使用 `--recurse-submodules` 前先检查子模块 URL，子模块在检出后更新。只读比较请用 `pr update-plan`。**`pr update-branch` 和 `pr revert` 均会推送远端分支**，要求显式 `-R`、SSH 权限和已核实的同仓分支。前者在临时裸仓库快进或合并，拒绝变基和更新默认分支。后者要求 `--merge-commit FULL_SHA`、源分支未变化、Git 支持 `merge-tree --merge-base`，且双亲合并提交位于记录的目标分支最近 1,000 个第一父链提交内。创建 PR 失败后保留已推送分支，重试前先核对。
+
+`event listen` 需同时指定 `--resource` 和 `--event`，或使用已保存的订阅。默认收到一个事件后停止，`--follow` 持续轮询，本地超时退出 8。删除本地预设不会停止已运行的监听器。
+
+- [搜索](../en/global-search.md)：`search code` 和 `search commits` 均需显式指定一个 `-R OWNER/REPO`，仅扫描默认分支。代码最多读取 10 页目录树、30 个文件，提交消息最多 250 条；留意截断提示。Issue 和 PR 的本地筛选受索引范围限制。
+- [REST](../en/gitcode-rest-cli.md)：有字段或输入时默认 POST，查询请显式 `-X GET`。`--cache 10m` 可缓存符合条件的单次 GET，核验写入时避免使用缓存。`gc config clear-cache` 清理缓存。
+- [文件](../en/repo-read-file.md)与[目录](../en/repo-read-dir.md)：`--json` 可配合 `--jq` 或 `--template`。`read-file --allow-escape-sequences` 可输出任意控制字节，不可信文件优先用 `--output`。`read-dir` 默认查询默认分支，`--all` 仍须显式指定目录树 SHA。
+- [Actions](../en/actions-evidence.md)：`pr checks --required` 仅展示 v5 汇总门禁，`bucket=pass` 仅表示运行状态 `COMPLETED`。`run rerun` 省略 `--job-run-id`、`--job` 和 `--failed` 会重跑整个运行。[制品下载](../en/actions-artifacts.md)要求完整提交 SHA 和首次 attempt；`-O` 保存单个 ZIP，`-D` 解压到新目录，省略选择条件会选中全部制品。
+
 ## 可选 gh 代理
 
 `gc setup gh-proxy` 会在独立的用户目录中安装由 `gc` 管理的 `gh` shim，不会注册或覆盖 Python 包安装目录中的 `gh` console script。推荐同时配置检测到的 shell 和 OpenCode：
@@ -26,9 +56,9 @@ gc setup gh-proxy --configure
 
 GitCode 路由采用失败关闭策略：已知不支持的命令和参数会直接拒绝，不会转发给任一后端。`gc api` 和 `gc pr checks` 等仅支持直接调用的命令不会由代理转发。对于可识别的 Issue 或 PR 参数，即使不在 GitCode 工作目录，GitCode 链接仍会选用这套路由规则。`gc setup gh-proxy --uninstall` 会移除 shim，并且只删除由该命令管理且带标记的 shell/OpenCode 配置。
 
-显式的 GitCode 与 GitHub 目标互相冲突时，代理会在调用后端之前拒绝。检查范围包括仓库位置参数、Issue/PR URL、`--repo`、`--hostname` 和 `GC_GH_TARGET`。显式 GitHub 主机名仍可选择原生 gh。GitCode 后端仅在 `auth login` 中支持 `-h/--hostname gitcode.com`，其他命令的主机选择参数仍不支持。直接使用 `gc` 的 Issue/PR 命令会在访问 API 前校验有效 URL、`-R` 或 origin 的 host，不会将其他平台的目标映射为 GitCode 同名仓库。完整 GitCode URL 可在本地 checkout 之外使用，仓库 URL 可带一个末尾斜杠。代理不会把原生 `GH_HOST` 或 `GH_REPO` 转成 GitCode 参数。如果任一变量指向已识别的 GitCode 主机，须显式传入兼容的 GitCode 参数，否则请直接使用 `gc`。原生 GitHub 的变量值保持不变。`GC_GITCODE_HOSTS` 只改变代理路由，不会改变 CLI 固定的 GitCode API 地址，也不会授权其他 host。
+显式的 GitCode 与 GitHub 目标互相冲突时，代理会在调用后端之前拒绝。检查范围包括仓库位置参数、Issue/PR URL、`--repo`、`--hostname` 和 `GC_GH_TARGET`。显式 GitHub 主机名仍可选择原生 gh。代理接受的参数范围较窄，指定固定主机时可直接用 `gc auth status --hostname gitcode.com`。直接使用 `gc` 的 Issue/PR 命令会在访问 API 前校验有效 URL、`-R` 或 origin 的 host，不会将其他平台的目标映射为 GitCode 同名仓库。完整 GitCode URL 可在本地 checkout 之外使用，仓库 URL 可带一个末尾斜杠。代理不会把原生 `GH_HOST` 或 `GH_REPO` 转成 GitCode 参数。如果任一变量指向已识别的 GitCode 主机，须显式传入兼容的 GitCode 参数，否则请直接使用 `gc`。原生 GitHub 的变量值保持不变。`GC_GITCODE_HOSTS` 只改变代理路由，不会改变 CLI 固定的 GitCode API 地址，也不会授权其他 host。
 
-在 GitCode 仓库中，`gh --version` 会明确标识 pygitcode proxy、GitCode 目标和 `gc` 后端；`gh auth status` 会显示 `gitcode.com`、GitCode API host、脱敏 token，并明确提示命令目标是 GitCode 而非 GitHub。在 GitHub 仓库中，这两个命令仍保持原生 GitHub CLI 输出。
+在 GitCode 仓库中，`gh --version` 会明确标识 pygitcode proxy、GitCode 目标和 `gc` 后端；`gh auth status` 文本显示本地账号选择和代理目标，不显示 token 前缀。在 GitHub 仓库中，这两个命令仍保持原生 GitHub CLI 输出。
 
 ## 已对齐能力
 
@@ -61,7 +91,9 @@ GitCode 路由采用失败关闭策略：已知不支持的命令和参数会直
 
 ### 创建组织仓库
 
-`gc repo create ORG/NAME` 默认请求私有仓库，须显式指定 `--public` 才会请求公开。[组织接口](https://docs.gitcode.com/docs/apis/post-api-v-5-orgs-org-repos/) 的 `public` 是整数（0 私有、1 公开），[个人接口](https://docs.gitcode.com/docs/apis/post-api-v-5-user-repos/) 的 `private` 是布尔值。组织接口必须返回正确的仓库及明确、一致的可见性，`gc` 才会报告成功或执行显式指定的克隆。例如，仅有 `public: 0` 不代表仓库是私有的。返回未确认时，GitCode 仍可能已创建仓库；请先核实实际归属和可见性，再决定是否重试或推送。此命令不会修改现有工作区的 remote，也不会上传本地提交。
+`gc repo create ORG/NAME` 默认请求私有仓库，须显式指定 `--public` 才会请求公开。[组织接口](https://docs.gitcode.com/docs/apis/post-api-v-5-orgs-org-repos/) 的 `public` 是整数（0 私有、1 公开），[个人接口](https://docs.gitcode.com/docs/apis/post-api-v-5-user-repos/) 的 `private` 是布尔值。组织接口必须返回正确的仓库及明确、一致的可见性，`gc` 才会报告成功或执行显式指定的克隆。例如，仅有 `public: 0` 不代表仓库是私有的。返回未确认时，GitCode 仍可能已创建仓库；请先核实实际归属和可见性，再决定是否重试或推送。
+
+`--source DIR` 会添加远端（默认 `origin`，可用 `--remote` 指定）；`--push` 推送当前分支，**裸仓库会镜像全部引用**，操作前先检查发布范围。`repo fork --remote` 可能把匹配的 origin 改名为 upstream；`--remote-name` 隐含 `--remote`。`repo create/edit` 的 `-h` 指主页，帮助请用 `--help`。
 
 ### 本地账号与结构化认证状态
 
@@ -130,25 +162,26 @@ gc repo set-default --unset
 
 | 范围 | `gc` 中的差异 |
 | --- | --- |
-| 认证方式 | GitCode 使用 `access_token` 查询参数，不同于 GitHub API 的认证模型。 |
+| 认证方式 | 旧接口可能使用 `access_token` 查询参数。[直接 REST](../en/gitcode-rest-cli.md)、分类型搜索和有界个人状态读取使用 Bearer 请求头。避免记录凭据或请求 URL。 |
 | Issue 创建/更新 API | GitCode 创建/更新 issue 时会在请求体中传入 `repo`。更新还要求 `title`；close/reopen 和部分字段编辑保留读取到的当前标题，无法取得标题时拒绝写入。 |
-| 个人 Issue 状态 | 直调 `gc issue status -R OWNER/REPO` 只读取当前账号在[指定仓库](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-issues/)负责及创建的打开 Issue，核对仓库路径、用户登录名和两者的 ID。不请求账号的全局 Issue。官方没有提及用户的过滤契约：文本注明不可用，`--json mentioned` 返回 `null` 而非空数组，`issue list --mention` 被拒绝。GitCode 代理拒绝 `gh issue status`。 |
-| PR 状态 | `gc pr status -R OWNER/REPO -c`（`--conflict-status`）默认查看仓库第一页的打开 PR。加 `--page 2`（或其他正整数页码）可查看指定的 [PR 列表页](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-pulls/)。每次只读取一页，最多 20 个；仓库状态变化时，打开的 PR 可能移到其他页。它为每条记录读取一次 [PR 详情](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-pulls-number/)，只报告 `mergeable_state.conflict_passed`：通过、未通过，缺失或非布尔值显示未知；这不代表 PR 可以合入。详情读取失败或身份不一致时整个报告失败；不加 `-c` 不读取详情。仓库视图没有实现 [gh 个人状态](https://cli.github.com/manual/gh_pr_status)、当前分支分组及其 JSON 结构，指向 GitCode 的代理会拒绝 `gh pr status`。脚本可用 `gc pr list -s open -A @me --json number,title` 查询自己创建的打开 PR。 |
-| 个人 PR 队列 | `gc pr status --scope need_my_review` 列出该队列中的打开 PR。即使在仓库内执行，默认也查询**整个账号**；加 `-R OWNER/REPO` 只显示目标仓库精确匹配的 PR。每次选择一个[官方范围](https://atomgit-api-doc.atomgit.com/10.users/185.list_authorized_users_pull_request_list.html)：`created_by_me`（我创建的）、`assigned_to_me`（分配给我的）、`need_my_approve`（需要我审查）、`need_my_review`（需要我评审）。后两者独立向平台查询，不根据指派人员推断，不表示已经批准或可以合入。不支持组合冲突检查、gh 代理、当前分支分组或 JSON。 |
+| 个人 Issue 状态 | 直调 `gc issue status -R OWNER/REPO` 只读取当前账号在[指定仓库](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-issues/)负责及创建的打开 Issue，核对仓库路径、用户登录名和两者的 ID。不请求账号的全局 Issue。提及队列在文本中注明不可用，`--json mentioned` 返回 `null`。另可用 `issue list --mention @me` 在本地按标题和描述中的字面提及筛选，不含评论，不能与 `--web` 合用。GitCode 代理拒绝 `gh issue status`。 |
+| PR 状态 | `gc pr status -R OWNER/REPO -c`（`--conflict-status`）默认查看仓库第一页的打开 PR。加 `--page 2`（或其他正整数页码）可查看指定的 [PR 列表页](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-pulls/)。每次只读取一页，最多 20 个；仓库状态变化时，打开的 PR 可能移到其他页。它为每条记录读取一次 [PR 详情](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-pulls-number/)，只报告 `mergeable_state.conflict_passed`：通过、未通过，缺失或非布尔值显示未知；这不代表 PR 可以合入。详情读取失败或身份不一致时整个报告失败；不加 `-c` 不查询冲突详情。指向 GitCode 的代理拒绝 `gh pr status`。 |
+| PR 状态 JSON | `gc pr status --json number,title` 部分实现 [gh 个人状态](https://cli.github.com/manual/gh_pr_status)：`currentBranch` 要求第一页中有唯一匹配的打开 PR，`createdBy` 和 `needsReview` 每次查询取前 100 个打开 PR，评审按 GitCode 语义。加 `-c` 或 `--scope` 时返回扁平数组。也可用 `gc pr list -s open -A @me --json number,title` 查询自己创建的打开 PR。 |
+| 个人 PR 队列 | `gc pr status --scope need_my_review` 列出该队列中的打开 PR。即使在仓库内执行，默认也查询**整个账号**；加 `-R OWNER/REPO` 只显示目标仓库精确匹配的 PR。每次选择一个[官方范围](https://atomgit-api-doc.atomgit.com/10.users/185.list_authorized_users_pull_request_list.html)：`created_by_me`（我创建的）、`assigned_to_me`（分配给我的）、`need_my_approve`（需要我审查）、`need_my_review`（需要我评审）。后两者独立向平台查询，不根据指派人员推断，不表示已经批准或可以合入。不支持组合冲突检查、gh 代理或当前分支分组。 |
 | PR squash | `--squash` 按当前 GitCode 契约发送 `merge_method=merge` 和独立布尔字段 `squash=true`。 |
 | PR checkout 与分支删除 | 要求完整源仓库身份和完整 head SHA。fetch 使用源仓库规范 HTTPS URL 并校验提交；删除使用显式 SHA lease，保护并发推送。源元数据缺失或冲突时拒绝操作，仅仓库短名称或 `head.ref` 不足以定位。执行环境需具备原生 Git HTTPS 凭据。改变实际 fetch/push URL 的 Git 重写规则会被拒绝；通过核验的操作使用仅当前命令生效的固定目标，不修改持久 Git 配置。 |
 | 写入结果 | merge 必须明确返回 `merged=true`（或整数 `1`）后才能报告成功或删除分支。重定向、已受理但未完成、非法 JSON 及非预期空响应均报错。结果不确定时应先核实远端状态再重试。已完成 merge/close 但分支删除被拒绝时，返回非零退出码并明确报告部分完成。 |
 | PR 行内评论 | GitCode 使用 `path + position` 模型，`position` 为文件绝对行号。`--line` 校验行号位于 PR diff 中后原样传递；`--position` 跳过 diff 校验。`--side` 仅选择校验侧，不会发送给 GitCode，因此 LEFT 侧锚定仅为尽力支持，不保证准确。不支持选择 commit。 |
 | PR review request changes | `--approve` 使用[原生审查接口](https://docs.gitcode.com/docs/apis/post-api-v-5-repos-owner-repo-pulls-number-review/)。与旧版 gc 不同，`--request-changes` 未核实阻塞性审查契约，返回非零且**不再代发评论**；确实只要普通反馈时显式使用 `--comment`。 |
 | PR 合并保护 | [合并接口](https://docs.gitcode.com/docs/apis/put-api-v-5-repos-owner-repo-pulls-number-merge/)没有声明预期 head 或单 PR 的自动合并开关。响应 SHA 不等于写入前提；`--match-head-commit`、`--auto` 和 `--disable-auto` 均拒绝执行，不通过先读后合或轮询代替。 |
-| PR 更新、回退和锁定 | `gc pr update-plan NUMBER -R OWNER/REPO` **只读**比较打开 PR 记录的提交，要求源与目标均明确属于所选仓库。输出两个提交 SHA、共同基点和提交关系；不读取分支实时位置、不检查冲突或权限、不更新分支。遇到跨仓、证据缺失或截断、读取中观察到 PR 变化时拒绝输出结论。[PR API 目录](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-pulls-number/)仍未核实更新源分支、回退至新 PR、锁定/解锁讨论的写入契约。指向 GitCode 的 `gh` 代理不转发 `pr update-plan` 或 `pr update-branch`。 |
-| Issue 开发分支、讨论管理与转移 | `gc issue develop N --list` [读取关联分支名](https://atomgit-api-doc.atomgit.com/3.issues/73.get_the_list_of_branches_associated_with_the_issue.html)；[设置接口](https://docs.gitcode.com/en/docs/apis/put-api-v-5-repos-owner-repo-issues-number-related-branches/)接收分支数组，并非原子创建并追加。[Issue API 目录与更新接口](https://docs.gitcode.com/docs/apis/patch-api-v-5-repos-owner-issues-number/)未核实锁定/解锁、置顶/取消置顶或转移。不会覆盖分支数组、关闭后复制 Issue 或用标签模拟。 |
+| PR 更新、回退和锁定 | `gc pr update-plan NUMBER -R OWNER/REPO` **只读**比较打开 PR 记录的提交，要求源与目标均明确属于所选仓库。输出两个提交 SHA、共同基点和提交关系；不读取分支实时位置、不检查冲突或权限、不更新分支。遇到跨仓、证据缺失或截断、读取中观察到 PR 变化时拒绝输出结论。更新和回退见 [SSH 写入要求](#命令指南)。[PR API 目录](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-pulls-number/)仍未核实锁定/解锁讨论的写入契约。指向 GitCode 的 `gh` 代理不转发 `pr update-plan` 或 `pr update-branch`。 |
+| Issue 开发分支、讨论管理与转移 | 同仓创建前先[读取关联分支名](https://atomgit-api-doc.atomgit.com/3.issues/73.get_the_list_of_branches_associated_with_the_issue.html)，创建后复核，集合变化则停止更新。需要新增关联时，将原列表和新分支一并[全量 PUT](https://docs.gitcode.com/en/docs/apis/put-api-v-5-repos-owner-repo-issues-number-related-branches/)，随后核对响应和回读结果。操作非原子，仍可能覆盖并发修改。关联失败会跳过检出、保留远端分支；重试前先核实两处状态。[Issue API 目录与更新接口](https://docs.gitcode.com/docs/apis/patch-api-v-5-repos-owner-issues-number/)未核实锁定/解锁、置顶/取消置顶或转移。不会关闭后复制 Issue 或用标签模拟。 |
 | Issue 删除 | `gc issue delete` 依赖 GitCode issue 删除行为，该接口目前未在公开 API 中明确记录，后续可能变化。 |
 | Draft/ready 操作 | `gc pr ready --undo` 通过 GitCode 的 PR 更新能力切换 draft 状态，但语义可能不同于 GitHub draft PR。 |
 | 仓库同步 | `gc repo sync [-b 分支]` 从 fork 的父仓库同步一个远端分支，不做全分支同步。详见[仓库同步](repo-sync.md)；不支持任意 `--source`、`--force` 或同步本地检出。 |
 | 按归档状态筛选 | 直接运行 `gc repo list [OWNER] --archived` 或 `--no-archived`，在原有的[当前用户](https://docs.gitcode.com/docs/apis/get-api-v-5-user-repos/)、[指定用户公开仓库](https://docs.gitcode.com/en/docs/users/#5-get-the-public-repositories-of-a-user)或[组织](https://docs.gitcode.com/docs/apis/get-api-v-5-orgs-org-repos/)列表内筛选。状态取自响应字段，不是查询参数，也不代表可见性。先筛选再取 `--limit`，不逐仓查询详情。在应用条数限制前验证每个已获取页面的行格式及仓库 ID 是否缺失或重复。若匹配状态无法确认、分页无效或扫描 100 页仍无法确定结果，则报错且不输出部分列表。不加这两个选项会保留未知项，使用 `--json nameWithOwner,isArchived` 可看到 `null`。GitCode 目标的 gh 代理不转发这两个选项。 |
-| 仓库归档 | `gc repo view --json isArchived` 根据[仓库详情](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo/)读取归档状态；状态未知或字段矛盾时输出 `null`。GitCode 的[组织仓库状态接口](https://docs.gitcode.com/docs/apis/put-api-v-5-org-org-repo-repo-status/)规定整数 `2` 归档、`0` 恢复。gc 尚未实现这两项写操作。 |
-| 仓库主题与部署密钥 | GitCode v5 没有仓库 topics 和 deploy-key API，`repo edit --add-topic/--remove-topic` 与 `repo deploy-key` 不可用。 |
+| 仓库归档 | `gc repo view --json isArchived` 根据[仓库详情](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo/)读取归档状态；状态未知或字段矛盾时输出 `null`。`repo archive` 和 `repo unarchive` 确认后调用[组织仓库状态接口](https://docs.gitcode.com/docs/apis/put-api-v-5-org-org-repo-repo-status/)并核验，整数 `2` 归档、`0` 恢复。使用 `--yes` 前先核对目标（默认 origin）。 |
+| 仓库主题与部署密钥 | `repo edit --add-topic/--remove-topic` 读取后整体替换 GitCode 项目标签，请避免并发编辑。多项设置分次写入，可能部分成功。`--visibility` 需同时指定 `--accept-visibility-change-consequences`。仓库部署密钥不可用。 |
 | 浏览器流程 | `--web` 会打开对应 GitCode 页面；页面内创建或编辑能力取决于 GitCode Web UI。 |
 
 个人状态通过 `GET /api/v5/user/pulls` 传入所选范围和 `state=open`。该接口未列出仓库筛选参数。仅在传入 `-R` 时，先在同一 API 域读取[仓库元数据](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo/)，以仓库数字 ID 和规范 `full_name` 确认目标（支持平台认可的 ASCII 大小写变体）；然后在本地按 PR 的 `base.repo.full_path` 和 `base.repo.id` 同时匹配，不使用来源分支的 fork 仓库名。只输出目标仓库、PR 编号和标题。最多读取 10 个数据页（每页 100 条）并确认末尾空页，响应合计不超过 16 MiB（含可选的仓库元数据读取，最多 1 MiB）。任何页读取失败、身份缺失、记录重复或超限都会终止，不会误报为空或输出部分结果。只使用[官方通用 Bearer 请求头](https://docs.gitcode.com/docs/apis/)；接口文档列出了查询参数令牌，但四个范围均已通过真实 GitCode 账号的 Bearer 验收；不会回退到查询参数。
@@ -162,7 +195,7 @@ squash/title 契约已于 2026-10-30 对照[合并 PR](https://docs.gitcode.com/
 ### 仓库内的个人 Issue 状态
 
 脚本可用 `gc issue status -R owner/repo --json assigned,createdBy` 或 `--jq '.assigned[].title'`。
-两组都只输出编号、ID、状态、标题、创建时间和标签名，不返回原始正文或 URL。每组最多 10 个数据页，每页 50 条，
+也可用 `--json number,title,url,comments` 为各组选择 Issue 字段，组名与字段名不可混用。此处 `comments` 为数量。选取正文时注意敏感内容。每组最多 10 个数据页，每页 50 条，
 再读至空页；身份不明、畸形或重复数据、限流、分页超界均整次失败，不输出部分结果。这是依次读取，不保证事务快照。
 离线契约测试不等于真实账号验收。
 

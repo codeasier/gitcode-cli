@@ -59,6 +59,7 @@ The independently installable [`orca-gitcode-linker`](packages/orca-gitcode-link
 - [Documentation index](docs/en/index.md)
 - [Development guide](docs/en/development.md)
 - [Compatibility notes](docs/en/gh-compatibility.md)
+- [gh 2.108.0 command and flag comparison](docs/gh-2.108.0.md) · [Using the additional command groups safely](docs/en/gh-compatibility.md#command-guide)
 - [Direct REST API command](docs/en/gitcode-rest-cli.md)
 - [Release workflows](docs/en/release-cli.md)
 - [Global search](docs/en/global-search.md)
@@ -88,7 +89,7 @@ Useful commands:
 ```bash
 gc auth login
 gc auth status
-gc auth token
+gc auth status --active --json hosts
 gc auth logout
 ```
 

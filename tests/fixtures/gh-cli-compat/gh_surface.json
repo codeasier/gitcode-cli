@@ -1,0 +1,2498 @@
+{
+  "version": "2.108.0",
+  "commands": {
+    "agent-task": {},
+    "agent-task create": {
+      "-b,--base": true,
+      "-a,--custom-agent": true,
+      "--follow": false,
+      "-F,--from-file": true,
+      "-R,--repo": true
+    },
+    "agent-task list": {
+      "-q,--jq": true,
+      "--json": true,
+      "-L,--limit": true,
+      "-t,--template": true,
+      "-w,--web": false
+    },
+    "agent-task view": {
+      "--follow": false,
+      "-q,--jq": true,
+      "--json": true,
+      "--log": false,
+      "-R,--repo": true,
+      "-t,--template": true,
+      "-w,--web": false
+    },
+    "alias": {},
+    "alias delete": {
+      "--all": false
+    },
+    "alias import": {
+      "--clobber": false
+    },
+    "alias list": {},
+    "alias set": {
+      "--clobber": false,
+      "-s,--shell": false
+    },
+    "api": {
+      "--allow-escape-sequences": false,
+      "--cache": true,
+      "-F,--field": true,
+      "-H,--header": true,
+      "--hostname": true,
+      "-i,--include": false,
+      "--input": true,
+      "-q,--jq": true,
+      "-X,--method": true,
+      "--paginate": false,
+      "-p,--preview": true,
+      "-f,--raw-field": true,
+      "--silent": false,
+      "--slurp": false,
+      "-t,--template": true,
+      "--verbose": false
+    },
+    "attestation": {},
+    "attestation download": {
+      "-d,--digest-alg": true,
+      "--hostname": true,
+      "-L,--limit": true,
+      "-o,--owner": true,
+      "--predicate-type": true,
+      "-R,--repo": true
+    },
+    "attestation trusted-root": {
+      "--hostname": true,
+      "--tuf-root": true,
+      "--tuf-url": true,
+      "--verify-only": false
+    },
+    "attestation verify": {
+      "-b,--bundle": true,
+      "--bundle-from-oci": false,
+      "--cert-identity": true,
+      "-i,--cert-identity-regex": true,
+      "--cert-oidc-issuer": true,
+      "--custom-trusted-root": true,
+      "--deny-self-hosted-runners": false,
+      "-d,--digest-alg": true,
+      "--format": true,
+      "--hostname": true,
+      "-q,--jq": true,
+      "-L,--limit": true,
+      "--no-public-good": false,
+      "-o,--owner": true,
+      "--predicate-type": true,
+      "-R,--repo": true,
+      "--signer-digest": true,
+      "--signer-repo": true,
+      "--signer-workflow": true,
+      "--source-digest": true,
+      "--source-ref": true,
+      "-t,--template": true
+    },
+    "auth": {},
+    "auth login": {
+      "-c,--clipboard": false,
+      "-p,--git-protocol": true,
+      "-h,--hostname": true,
+      "--insecure-storage": false,
+      "--no-expiring": false,
+      "-s,--scopes": true,
+      "--skip-ssh-key": false,
+      "-w,--web": false,
+      "--with-token": false
+    },
+    "auth logout": {
+      "-h,--hostname": true,
+      "--no-revoke": false,
+      "-u,--user": true
+    },
+    "auth refresh": {
+      "-c,--clipboard": false,
+      "--expiring": false,
+      "-h,--hostname": true,
+      "--insecure-storage": false,
+      "-r,--remove-scopes": true,
+      "--reset-scopes": false,
+      "-s,--scopes": true
+    },
+    "auth setup-git": {
+      "-f,--force": false,
+      "-h,--hostname": true
+    },
+    "auth status": {
+      "-a,--active": false,
+      "-h,--hostname": true,
+      "--jq": true,
+      "--json": true,
+      "--no-refresh": false,
+      "-t,--show-token": false,
+      "--template": true
+    },
+    "auth switch": {
+      "-h,--hostname": true,
+      "-u,--user": true
+    },
+    "auth token": {
+      "-h,--hostname": true,
+      "--no-refresh": false,
+      "-u,--user": true
+    },
+    "browse": {
+      "-a,--actions": false,
+      "--blame": false,
+      "-b,--branch": true,
+      "-c,--commit": true,
+      "-n,--no-browser": false,
+      "-p,--projects": false,
+      "-r,--releases": false,
+      "-R,--repo": true,
+      "-s,--settings": false,
+      "-w,--wiki": false
+    },
+    "cache": {
+      "-R,--repo": true
+    },
+    "cache delete": {
+      "-a,--all": false,
+      "-r,--ref": true,
+      "--succeed-on-no-caches": false,
+      "-R,--repo": true
+    },
+    "cache list": {
+      "-q,--jq": true,
+      "--json": true,
+      "-k,--key": true,
+      "-L,--limit": true,
+      "-O,--order": true,
+      "-r,--ref": true,
+      "-S,--sort": true,
+      "-t,--template": true,
+      "-R,--repo": true
+    },
+    "co": {
+      "-b,--branch": true,
+      "--detach": false,
+      "-f,--force": false,
+      "--recurse-submodules": false,
+      "--worktree": true,
+      "-R,--repo": true
+    },
+    "codespace": {},
+    "codespace code": {
+      "-c,--codespace": true,
+      "--insiders": false,
+      "-R,--repo": true,
+      "--repo-owner": true,
+      "-w,--web": false
+    },
+    "codespace cp": {
+      "-c,--codespace": true,
+      "-e,--expand": false,
+      "-p,--profile": true,
+      "-r,--recursive": false,
+      "-R,--repo": true,
+      "--repo-owner": true
+    },
+    "codespace create": {
+      "-b,--branch": true,
+      "--default-permissions": false,
+      "--devcontainer-path": true,
+      "-d,--display-name": true,
+      "--idle-timeout": true,
+      "-l,--location": true,
+      "-m,--machine": true,
+      "-R,--repo": true,
+      "--retention-period": true,
+      "-s,--status": false,
+      "-w,--web": false
+    },
+    "codespace delete": {
+      "--all": false,
+      "-c,--codespace": true,
+      "--days": true,
+      "-f,--force": false,
+      "-o,--org": true,
+      "-R,--repo": true,
+      "--repo-owner": true,
+      "-u,--user": true
+    },
+    "codespace edit": {
+      "-c,--codespace": true,
+      "-d,--display-name": true,
+      "-m,--machine": true,
+      "-R,--repo": true,
+      "--repo-owner": true
+    },
+    "codespace jupyter": {
+      "-c,--codespace": true,
+      "-R,--repo": true,
+      "--repo-owner": true
+    },
+    "codespace list": {
+      "-q,--jq": true,
+      "--json": true,
+      "-L,--limit": true,
+      "-o,--org": true,
+      "-R,--repo": true,
+      "-t,--template": true,
+      "-u,--user": true,
+      "-w,--web": false
+    },
+    "codespace logs": {
+      "-c,--codespace": true,
+      "-f,--follow": false,
+      "-R,--repo": true,
+      "--repo-owner": true
+    },
+    "codespace ports": {
+      "-c,--codespace": true,
+      "-q,--jq": true,
+      "--json": true,
+      "-R,--repo": true,
+      "--repo-owner": true,
+      "-t,--template": true
+    },
+    "codespace ports forward": {
+      "--all-interfaces": false,
+      "-c,--codespace": true,
+      "-R,--repo": true,
+      "--repo-owner": true
+    },
+    "codespace ports visibility": {
+      "-c,--codespace": true,
+      "-R,--repo": true,
+      "--repo-owner": true
+    },
+    "codespace rebuild": {
+      "-c,--codespace": true,
+      "--full": false,
+      "-R,--repo": true,
+      "--repo-owner": true
+    },
+    "codespace ssh": {
+      "-c,--codespace": true,
+      "--config": false,
+      "-d,--debug": false,
+      "--debug-file": true,
+      "--profile": true,
+      "-R,--repo": true,
+      "--repo-owner": true,
+      "--server-port": true
+    },
+    "codespace stop": {
+      "-c,--codespace": true,
+      "-o,--org": true,
+      "-R,--repo": true,
+      "--repo-owner": true,
+      "-u,--user": true
+    },
+    "codespace view": {
+      "-c,--codespace": true,
+      "-q,--jq": true,
+      "--json": true,
+      "-R,--repo": true,
+      "--repo-owner": true,
+      "-t,--template": true
+    },
+    "completion": {
+      "-s,--shell": true
+    },
+    "config": {},
+    "config clear-cache": {},
+    "config get": {
+      "-h,--host": true
+    },
+    "config list": {
+      "-h,--host": true
+    },
+    "config set": {
+      "-h,--host": true
+    },
+    "copilot": {
+      "--remove": false
+    },
+    "discussion": {
+      "-R,--repo": true
+    },
+    "discussion comment": {
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "--delete": false,
+      "--edit": false,
+      "-R,--repo": true,
+      "--yes": false
+    },
+    "discussion create": {
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "-c,--category": true,
+      "-l,--label": true,
+      "-R,--repo": true,
+      "-t,--title": true
+    },
+    "discussion edit": {
+      "--add-label": true,
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "-c,--category": true,
+      "--remove-label": true,
+      "-R,--repo": true,
+      "-t,--title": true
+    },
+    "discussion list": {
+      "--after": true,
+      "--answered": false,
+      "-A,--author": true,
+      "-c,--category": true,
+      "-q,--jq": true,
+      "--json": true,
+      "-l,--label": true,
+      "-L,--limit": true,
+      "--order": true,
+      "-R,--repo": true,
+      "-S,--search": true,
+      "--sort": true,
+      "-s,--state": true,
+      "-t,--template": true,
+      "-w,--web": false
+    },
+    "discussion view": {
+      "--after": true,
+      "-c,--comments": false,
+      "-q,--jq": true,
+      "--json": true,
+      "-L,--limit": true,
+      "--order": true,
+      "-R,--repo": true,
+      "-t,--template": true,
+      "-w,--web": false
+    },
+    "event": {},
+    "event listen": {
+      "--count": true,
+      "--event": true,
+      "--follow": false,
+      "-q,--jq": true,
+      "--resource": true,
+      "--subscription": true,
+      "-t,--template": true,
+      "--timeout": true
+    },
+    "event subscription": {},
+    "event subscription create": {
+      "--event": true,
+      "-q,--jq": true,
+      "--json": true,
+      "--resource": true,
+      "-t,--template": true
+    },
+    "event subscription delete": {},
+    "event subscription list": {
+      "-q,--jq": true,
+      "--json": true,
+      "-L,--limit": true,
+      "-t,--template": true
+    },
+    "event subscription view": {
+      "-q,--jq": true,
+      "--json": true,
+      "-t,--template": true
+    },
+    "extension": {},
+    "extension browse": {
+      "--debug": false,
+      "-s,--single-column": false
+    },
+    "extension create": {
+      "--hash-algorithm": true,
+      "--precompiled": true
+    },
+    "extension exec": {},
+    "extension install": {
+      "--force": false,
+      "--pin": true
+    },
+    "extension list": {},
+    "extension remove": {},
+    "extension search": {
+      "-q,--jq": true,
+      "--json": true,
+      "--license": true,
+      "-L,--limit": true,
+      "--order": true,
+      "--owner": true,
+      "--sort": true,
+      "-t,--template": true,
+      "-w,--web": false
+    },
+    "extension upgrade": {
+      "--all": false,
+      "--dry-run": false,
+      "--force": false
+    },
+    "gist": {},
+    "gist clone": {},
+    "gist create": {
+      "-d,--desc": true,
+      "-f,--filename": true,
+      "-p,--public": false,
+      "-w,--web": false
+    },
+    "gist delete": {
+      "--yes": false
+    },
+    "gist edit": {
+      "-a,--add": true,
+      "-d,--desc": true,
+      "-f,--filename": true,
+      "-r,--remove": true
+    },
+    "gist list": {
+      "--filter": true,
+      "--include-content": false,
+      "-L,--limit": true,
+      "--public": false,
+      "--secret": false
+    },
+    "gist rename": {},
+    "gist view": {
+      "--allow-escape-sequences": false,
+      "-f,--filename": true,
+      "--files": false,
+      "-r,--raw": false,
+      "-w,--web": false
+    },
+    "gpg-key": {},
+    "gpg-key add": {
+      "-t,--title": true
+    },
+    "gpg-key delete": {
+      "-y,--yes": false
+    },
+    "gpg-key list": {},
+    "issue": {
+      "-R,--repo": true
+    },
+    "issue artifact": {
+      "-R,--repo": true
+    },
+    "issue artifact create": {
+      "--attach": true,
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "--name": true,
+      "--type": true,
+      "-R,--repo": true
+    },
+    "issue artifact delete": {
+      "--yes": false,
+      "-R,--repo": true
+    },
+    "issue artifact download": {
+      "--clobber": false,
+      "-D,--dir": true,
+      "-O,--output": true,
+      "--skip-existing": false,
+      "--version": true,
+      "-R,--repo": true
+    },
+    "issue artifact edit": {
+      "--attach": true,
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "--name": true,
+      "--restore-version": true,
+      "-R,--repo": true
+    },
+    "issue artifact list": {
+      "-q,--jq": true,
+      "--json": true,
+      "-L,--limit": true,
+      "-t,--template": true,
+      "--type": true,
+      "-R,--repo": true
+    },
+    "issue artifact view": {
+      "-q,--jq": true,
+      "--json": true,
+      "-t,--template": true,
+      "--version": true,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "issue close": {
+      "-c,--comment": true,
+      "--duplicate-of": true,
+      "-r,--reason": true,
+      "-R,--repo": true
+    },
+    "issue comment": {
+      "--attach": true,
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "--create-if-none": false,
+      "--delete-last": false,
+      "--edit-last": false,
+      "-e,--editor": false,
+      "-w,--web": false,
+      "--yes": false,
+      "-R,--repo": true
+    },
+    "issue create": {
+      "-a,--assignee": true,
+      "--attach": true,
+      "--blocked-by": true,
+      "--blocking": true,
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "-e,--editor": false,
+      "-l,--label": true,
+      "-m,--milestone": true,
+      "--parent": true,
+      "-p,--project": true,
+      "--recover": true,
+      "-T,--template": true,
+      "-t,--title": true,
+      "--type": true,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "issue delete": {
+      "--yes": false,
+      "-R,--repo": true
+    },
+    "issue develop": {
+      "-b,--base": true,
+      "--branch-repo": true,
+      "-c,--checkout": false,
+      "-l,--list": false,
+      "-n,--name": true,
+      "--worktree": true,
+      "-R,--repo": true
+    },
+    "issue edit": {
+      "--add-assignee": true,
+      "--add-blocked-by": true,
+      "--add-blocking": true,
+      "--add-label": true,
+      "--add-project": true,
+      "--add-sub-issue": true,
+      "--attach": true,
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "-m,--milestone": true,
+      "--parent": true,
+      "--remove-assignee": true,
+      "--remove-blocked-by": true,
+      "--remove-blocking": true,
+      "--remove-label": true,
+      "--remove-milestone": false,
+      "--remove-parent": false,
+      "--remove-project": true,
+      "--remove-sub-issue": true,
+      "--remove-type": false,
+      "-t,--title": true,
+      "--type": true,
+      "-R,--repo": true
+    },
+    "issue list": {
+      "--app": true,
+      "-a,--assignee": true,
+      "-A,--author": true,
+      "-q,--jq": true,
+      "--json": true,
+      "-l,--label": true,
+      "-L,--limit": true,
+      "--mention": true,
+      "-m,--milestone": true,
+      "-S,--search": true,
+      "-s,--state": true,
+      "-t,--template": true,
+      "--type": true,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "issue lock": {
+      "-r,--reason": true,
+      "-R,--repo": true
+    },
+    "issue pin": {
+      "-R,--repo": true
+    },
+    "issue reopen": {
+      "-c,--comment": true,
+      "-R,--repo": true
+    },
+    "issue status": {
+      "-q,--jq": true,
+      "--json": true,
+      "-t,--template": true,
+      "-R,--repo": true
+    },
+    "issue transfer": {
+      "-R,--repo": true
+    },
+    "issue unlock": {
+      "-R,--repo": true
+    },
+    "issue unpin": {
+      "-R,--repo": true
+    },
+    "issue view": {
+      "-c,--comments": false,
+      "-q,--jq": true,
+      "--json": true,
+      "-t,--template": true,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "label": {
+      "-R,--repo": true
+    },
+    "label clone": {
+      "-f,--force": false,
+      "-R,--repo": true
+    },
+    "label create": {
+      "-c,--color": true,
+      "-d,--description": true,
+      "-f,--force": false,
+      "-R,--repo": true
+    },
+    "label delete": {
+      "--yes": false,
+      "-R,--repo": true
+    },
+    "label edit": {
+      "-c,--color": true,
+      "-d,--description": true,
+      "-n,--name": true,
+      "-R,--repo": true
+    },
+    "label list": {
+      "-q,--jq": true,
+      "--json": true,
+      "-L,--limit": true,
+      "--order": true,
+      "-S,--search": true,
+      "--sort": true,
+      "-t,--template": true,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "licenses": {},
+    "org": {},
+    "org list": {
+      "-L,--limit": true
+    },
+    "pr": {
+      "-R,--repo": true
+    },
+    "pr checkout": {
+      "-b,--branch": true,
+      "--detach": false,
+      "-f,--force": false,
+      "--recurse-submodules": false,
+      "--worktree": true,
+      "-R,--repo": true
+    },
+    "pr checks": {
+      "--fail-fast": false,
+      "-i,--interval": true,
+      "-q,--jq": true,
+      "--json": true,
+      "--required": false,
+      "-t,--template": true,
+      "--watch": false,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "pr close": {
+      "-c,--comment": true,
+      "-d,--delete-branch": false,
+      "-R,--repo": true
+    },
+    "pr comment": {
+      "--attach": true,
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "--create-if-none": false,
+      "--delete-last": false,
+      "--edit-last": false,
+      "-e,--editor": false,
+      "-w,--web": false,
+      "--yes": false,
+      "-R,--repo": true
+    },
+    "pr create": {
+      "-a,--assignee": true,
+      "--attach": true,
+      "-B,--base": true,
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "-d,--draft": false,
+      "--dry-run": false,
+      "-e,--editor": false,
+      "-f,--fill": false,
+      "--fill-first": false,
+      "--fill-verbose": false,
+      "-H,--head": true,
+      "-l,--label": true,
+      "-m,--milestone": true,
+      "--no-maintainer-edit": false,
+      "-p,--project": true,
+      "--recover": true,
+      "-r,--reviewer": true,
+      "-T,--template": true,
+      "-t,--title": true,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "pr diff": {
+      "--allow-escape-sequences": false,
+      "--color": true,
+      "-e,--exclude": true,
+      "--name-only": false,
+      "--patch": false,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "pr edit": {
+      "--add-assignee": true,
+      "--add-label": true,
+      "--add-project": true,
+      "--add-reviewer": true,
+      "--attach": true,
+      "-B,--base": true,
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "-m,--milestone": true,
+      "--remove-assignee": true,
+      "--remove-label": true,
+      "--remove-milestone": false,
+      "--remove-project": true,
+      "--remove-reviewer": true,
+      "-t,--title": true,
+      "-R,--repo": true
+    },
+    "pr list": {
+      "--app": true,
+      "-a,--assignee": true,
+      "-A,--author": true,
+      "-B,--base": true,
+      "-d,--draft": false,
+      "-H,--head": true,
+      "-q,--jq": true,
+      "--json": true,
+      "-l,--label": true,
+      "-L,--limit": true,
+      "-S,--search": true,
+      "-s,--state": true,
+      "-t,--template": true,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "pr lock": {
+      "-r,--reason": true,
+      "-R,--repo": true
+    },
+    "pr merge": {
+      "--admin": false,
+      "-A,--author-email": true,
+      "--auto": false,
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "-d,--delete-branch": false,
+      "--disable-auto": false,
+      "--match-head-commit": true,
+      "-m,--merge": false,
+      "-r,--rebase": false,
+      "-s,--squash": false,
+      "-t,--subject": true,
+      "-R,--repo": true
+    },
+    "pr ready": {
+      "--undo": false,
+      "-R,--repo": true
+    },
+    "pr reopen": {
+      "-c,--comment": true,
+      "-R,--repo": true
+    },
+    "pr revert": {
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "-d,--draft": false,
+      "-t,--title": true,
+      "-R,--repo": true
+    },
+    "pr review": {
+      "-a,--approve": false,
+      "--attach": true,
+      "-b,--body": true,
+      "-F,--body-file": true,
+      "-c,--comment": false,
+      "-r,--request-changes": false,
+      "-R,--repo": true
+    },
+    "pr status": {
+      "-c,--conflict-status": false,
+      "-q,--jq": true,
+      "--json": true,
+      "-t,--template": true,
+      "-R,--repo": true
+    },
+    "pr unlock": {
+      "-R,--repo": true
+    },
+    "pr update-branch": {
+      "--rebase": false,
+      "-R,--repo": true
+    },
+    "pr view": {
+      "-c,--comments": false,
+      "-q,--jq": true,
+      "--json": true,
+      "-t,--template": true,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "preview": {},
+    "preview prompter": {},
+    "project": {},
+    "project close": {
+      "--format": true,
+      "-q,--jq": true,
+      "--owner": true,
+      "-t,--template": true,
+      "--undo": false
+    },
+    "project copy": {
+      "--drafts": false,
+      "--format": true,
+      "-q,--jq": true,
+      "--source-owner": true,
+      "--target-owner": true,
+      "-t,--template": true,
+      "--title": true
+    },
+    "project create": {
+      "--format": true,
+      "-q,--jq": true,
+      "--owner": true,
+      "-t,--template": true,
+      "--title": true
+    },
+    "project delete": {
+      "--format": true,
+      "-q,--jq": true,
+      "--owner": true,
+      "-t,--template": true
+    },
+    "project edit": {
+      "-d,--description": true,
+      "--format": true,
+      "-q,--jq": true,
+      "--owner": true,
+      "--readme": true,
+      "-t,--template": true,
+      "--title": true,
+      "--visibility": true
+    },
+    "project field-create": {
+      "--data-type": true,
+      "--format": true,
+      "-q,--jq": true,
+      "--name": true,
+      "--owner": true,
+      "--single-select-options": true,
+      "-t,--template": true
+    },
+    "project field-delete": {
+      "--format": true,
+      "--id": true,
+      "-q,--jq": true,
+      "-t,--template": true
+    },
+    "project field-list": {
+      "--format": true,
+      "-q,--jq": true,
+      "-L,--limit": true,
+      "--owner": true,
+      "-t,--template": true
+    },
+    "project item-add": {
+      "--format": true,
+      "-q,--jq": true,
+      "--owner": true,
+      "-t,--template": true,
+      "--url": true
+    },
+    "project item-archive": {
+      "--format": true,
+      "--id": true,
+      "-q,--jq": true,
+      "--owner": true,
+      "-t,--template": true,
+      "--undo": false
+    },
+    "project item-create": {
+      "--body": true,
+      "--format": true,
+      "-q,--jq": true,
+      "--owner": true,
+      "-t,--template": true,
+      "--title": true
+    },
+    "project item-delete": {
+      "--format": true,
+      "--id": true,
+      "-q,--jq": true,
+      "--owner": true,
+      "-t,--template": true
+    },
+    "project item-edit": {
+      "--body": true,
+      "--clear": false,
+      "--date": true,
+      "--field": true,
+      "--field-id": true,
+      "--format": true,
+      "--id": true,
+      "--iteration-id": true,
+      "-q,--jq": true,
+      "--number": true,
+      "--owner": true,
+      "--project-id": true,
+      "--single-select-option-id": true,
+      "-t,--template": true,
+      "--text": true,
+      "--title": true,
+      "--url": true,
+      "--value": true
+    },
+    "project item-list": {
+      "--field": true,
+      "--field-id": true,
+      "--format": true,
+      "-q,--jq": true,
+      "-L,--limit": true,
+      "--owner": true,
+      "--query": true,
+      "-t,--template": true
+    },
+    "project link": {
+      "--owner": true,
+      "-R,--repo": true,
+      "-T,--team": true
+    },
+    "project list": {
+      "--closed": false,
+      "--format": true,
+      "-q,--jq": true,
+      "-L,--limit": true,
+      "--owner": true,
+      "-t,--template": true,
+      "-w,--web": false
+    },
+    "project mark-template": {
+      "--format": true,
+      "-q,--jq": true,
+      "--owner": true,
+      "-t,--template": true,
+      "--undo": false
+    },
+    "project unlink": {
+      "--owner": true,
+      "-R,--repo": true,
+      "-T,--team": true
+    },
+    "project view": {
+      "--format": true,
+      "-q,--jq": true,
+      "--owner": true,
+      "-t,--template": true,
+      "-w,--web": false
+    },
+    "release": {
+      "-R,--repo": true
+    },
+    "release create": {
+      "--discussion-category": true,
+      "-d,--draft": false,
+      "--fail-on-no-commits": false,
+      "--generate-notes": false,
+      "--latest": false,
+      "-n,--notes": true,
+      "-F,--notes-file": true,
+      "--notes-from-tag": false,
+      "--notes-start-tag": true,
+      "-p,--prerelease": false,
+      "--target": true,
+      "-t,--title": true,
+      "--verify-tag": false,
+      "-R,--repo": true
+    },
+    "release delete": {
+      "--cleanup-tag": false,
+      "-y,--yes": false,
+      "-R,--repo": true
+    },
+    "release delete-asset": {
+      "-y,--yes": false,
+      "-R,--repo": true
+    },
+    "release download": {
+      "--allow-escape-sequences": false,
+      "-A,--archive": true,
+      "--clobber": false,
+      "-D,--dir": true,
+      "-O,--output": true,
+      "-p,--pattern": true,
+      "--skip-existing": false,
+      "-R,--repo": true
+    },
+    "release edit": {
+      "--discussion-category": true,
+      "--draft": false,
+      "--latest": false,
+      "-n,--notes": true,
+      "-F,--notes-file": true,
+      "--prerelease": false,
+      "--tag": true,
+      "--target": true,
+      "-t,--title": true,
+      "--verify-tag": false,
+      "-R,--repo": true
+    },
+    "release list": {
+      "--exclude-drafts": false,
+      "--exclude-pre-releases": false,
+      "-q,--jq": true,
+      "--json": true,
+      "-L,--limit": true,
+      "-O,--order": true,
+      "-t,--template": true,
+      "-R,--repo": true
+    },
+    "release upload": {
+      "--clobber": false,
+      "-R,--repo": true
+    },
+    "release verify": {
+      "--format": true,
+      "-q,--jq": true,
+      "-t,--template": true,
+      "-R,--repo": true
+    },
+    "release verify-asset": {
+      "--format": true,
+      "-q,--jq": true,
+      "-t,--template": true,
+      "-R,--repo": true
+    },
+    "release view": {
+      "-q,--jq": true,
+      "--json": true,
+      "-t,--template": true,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "repo": {},
+    "repo archive": {
+      "-y,--yes": false
+    },
+    "repo autolink": {
+      "-R,--repo": true
+    },
+    "repo autolink create": {
+      "-n,--numeric": false,
+      "-R,--repo": true
+    },
+    "repo autolink delete": {
+      "--yes": false,
+      "-R,--repo": true
+    },
+    "repo autolink list": {
+      "-q,--jq": true,
+      "--json": true,
+      "-t,--template": true,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "repo autolink view": {
+      "-q,--jq": true,
+      "--json": true,
+      "-t,--template": true,
+      "-R,--repo": true
+    },
+    "repo clone": {
+      "--no-upstream": false,
+      "-u,--upstream-remote-name": true
+    },
+    "repo create": {
+      "--add-readme": false,
+      "-c,--clone": false,
+      "-d,--description": true,
+      "--disable-issues": false,
+      "--disable-wiki": false,
+      "-g,--gitignore": true,
+      "--hash-algorithm": true,
+      "-h,--homepage": true,
+      "--include-all-branches": false,
+      "--internal": false,
+      "-l,--license": true,
+      "--private": false,
+      "--public": false,
+      "--push": false,
+      "-r,--remote": true,
+      "-s,--source": true,
+      "-t,--team": true,
+      "-p,--template": true
+    },
+    "repo delete": {
+      "--accept-cascading-deletion-of-private-forks": false,
+      "--yes": false
+    },
+    "repo deploy-key": {
+      "-R,--repo": true
+    },
+    "repo deploy-key add": {
+      "-w,--allow-write": false,
+      "-t,--title": true,
+      "-R,--repo": true
+    },
+    "repo deploy-key delete": {
+      "-R,--repo": true
+    },
+    "repo deploy-key list": {
+      "-q,--jq": true,
+      "--json": true,
+      "-t,--template": true,
+      "-R,--repo": true
+    },
+    "repo edit": {
+      "--accept-visibility-change-consequences": false,
+      "--add-topic": true,
+      "--allow-forking": false,
+      "--allow-update-branch": false,
+      "--default-branch": true,
+      "--delete-branch-on-merge": false,
+      "-d,--description": true,
+      "--enable-advanced-security": false,
+      "--enable-auto-merge": false,
+      "--enable-discussions": false,
+      "--enable-issues": false,
+      "--enable-merge-commit": false,
+      "--enable-projects": false,
+      "--enable-rebase-merge": false,
+      "--enable-secret-scanning": false,
+      "--enable-secret-scanning-push-protection": false,
+      "--enable-squash-merge": false,
+      "--enable-wiki": false,
+      "-h,--homepage": true,
+      "--remove-topic": true,
+      "--squash-merge-commit-message": true,
+      "--template": false,
+      "--visibility": true
+    },
+    "repo fork": {
+      "--clone": false,
+      "--default-branch-only": false,
+      "--fork-name": true,
+      "--org": true,
+      "--remote": false,
+      "--remote-name": true
+    },
+    "repo gitignore": {},
+    "repo gitignore list": {},
+    "repo gitignore view": {},
+    "repo license": {},
+    "repo license list": {},
+    "repo license view": {
+      "-w,--web": false
+    },
+    "repo list": {
+      "--archived": false,
+      "--fork": false,
+      "-q,--jq": true,
+      "--json": true,
+      "-l,--language": true,
+      "-L,--limit": true,
+      "--no-archived": false,
+      "--source": false,
+      "-t,--template": true,
+      "--topic": true,
+      "--visibility": true
+    },
+    "repo read-dir": {
+      "-q,--jq": true,
+      "--json": true,
+      "--ref": true,
+      "-R,--repo": true,
+      "-t,--template": true
+    },
+    "repo read-file": {
+      "--allow-escape-sequences": false,
+      "--clobber": false,
+      "-q,--jq": true,
+      "--json": true,
+      "-o,--output": true,
+      "--ref": true,
+      "-R,--repo": true,
+      "-t,--template": true
+    },
+    "repo rename": {
+      "-R,--repo": true,
+      "-y,--yes": false
+    },
+    "repo set-default": {
+      "-u,--unset": false,
+      "-v,--view": false
+    },
+    "repo sync": {
+      "-b,--branch": true,
+      "--force": false,
+      "-s,--source": true
+    },
+    "repo unarchive": {
+      "-y,--yes": false
+    },
+    "repo view": {
+      "-b,--branch": true,
+      "-q,--jq": true,
+      "--json": true,
+      "-t,--template": true,
+      "-w,--web": false
+    },
+    "ruleset": {
+      "-R,--repo": true
+    },
+    "ruleset check": {
+      "--default": false,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "ruleset list": {
+      "-L,--limit": true,
+      "-o,--org": true,
+      "-p,--parents": false,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "ruleset view": {
+      "-o,--org": true,
+      "-p,--parents": false,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "run": {
+      "-R,--repo": true
+    },
+    "run cancel": {
+      "--force": false,
+      "-R,--repo": true
+    },
+    "run delete": {
+      "-R,--repo": true
+    },
+    "run download": {
+      "-D,--dir": true,
+      "-n,--name": true,
+      "-p,--pattern": true,
+      "-R,--repo": true
+    },
+    "run list": {
+      "-a,--all": false,
+      "-b,--branch": true,
+      "-c,--commit": true,
+      "--created": true,
+      "-e,--event": true,
+      "-q,--jq": true,
+      "--json": true,
+      "-L,--limit": true,
+      "-s,--status": true,
+      "-t,--template": true,
+      "-u,--user": true,
+      "-w,--workflow": true,
+      "-R,--repo": true
+    },
+    "run rerun": {
+      "-d,--debug": false,
+      "--failed": false,
+      "-j,--job": true,
+      "-R,--repo": true
+    },
+    "run view": {
+      "-a,--attempt": true,
+      "--exit-status": false,
+      "-j,--job": true,
+      "-q,--jq": true,
+      "--json": true,
+      "--log": false,
+      "--log-failed": false,
+      "-t,--template": true,
+      "-v,--verbose": false,
+      "-w,--web": false,
+      "-R,--repo": true
+    },
+    "run watch": {
+      "--compact": false,
+      "--exit-status": false,
+      "-i,--interval": true,
+      "-R,--repo": true
+    },
+    "search": {},
+    "search code": {
+      "--extension": true,
+      "--filename": true,
+      "-q,--jq": true,
+      "--json": true,
+      "--language": true,
+      "-L,--limit": true,
+      "--match": true,
+      "--owner": true,
+      "-R,--repo": true,
+      "--size": true,
+      "-t,--template": true,
+      "-w,--web": false
+    },
+    "search commits": {
+      "--author": true,
+      "--author-date": true,
+      "--author-email": true,
+      "--author-name": true,
+      "--committer": true,
+      "--committer-date": true,
+      "--committer-email": true,
+      "--committer-name": true,
+      "--hash": true,
+      "-q,--jq": true,
+      "--json": true,
+      "-L,--limit": true,
+      "--merge": false,
+      "--order": true,
+      "--owner": true,
+      "--parent": true,
+      "-R,--repo": true,
+      "--sort": true,
+      "-t,--template": true,
+      "--tree": true,
+      "--visibility": true,
+      "-w,--web": false
+    },
+    "search issues": {
+      "--app": true,
+      "--archived": false,
+      "--assignee": true,
+      "--author": true,
+      "--closed": true,
+      "--commenter": true,
+      "--comments": true,
+      "--created": true,
+      "--include-prs": false,
+      "--interactions": true,
+      "--involves": true,
+      "-q,--jq": true,
+      "--json": true,
+      "--label": true,
+      "--language": true,
+      "-L,--limit": true,
+      "--locked": false,
+      "--match": true,
+      "--mentions": true,
+      "--milestone": true,
+      "--no-assignee": false,
+      "--no-label": false,
+      "--no-milestone": false,
+      "--no-project": false,
+      "--order": true,
+      "--owner": true,
+      "--project": true,
+      "--reactions": true,
+      "-R,--repo": true,
+      "--search-type": true,
+      "--sort": true,
+      "--state": true,
+      "--team-mentions": true,
+      "-t,--template": true,
+      "--updated": true,
+      "--visibility": true,
+      "-w,--web": false
+    },
+    "search prs": {
+      "--app": true,
+      "--archived": false,
+      "--assignee": true,
+      "--author": true,
+      "-B,--base": true,
+      "--checks": true,
+      "--closed": true,
+      "--commenter": true,
+      "--comments": true,
+      "--created": true,
+      "--draft": false,
+      "-H,--head": true,
+      "--interactions": true,
+      "--involves": true,
+      "-q,--jq": true,
+      "--json": true,
+      "--label": true,
+      "--language": true,
+      "-L,--limit": true,
+      "--locked": false,
+      "--match": true,
+      "--mentions": true,
+      "--merged": false,
+      "--merged-at": true,
+      "--milestone": true,
+      "--no-assignee": false,
+      "--no-label": false,
+      "--no-milestone": false,
+      "--no-project": false,
+      "--order": true,
+      "--owner": true,
+      "--project": true,
+      "--reactions": true,
+      "-R,--repo": true,
+      "--review": true,
+      "--review-requested": true,
+      "--reviewed-by": true,
+      "--sort": true,
+      "--state": true,
+      "--team-mentions": true,
+      "-t,--template": true,
+      "--updated": true,
+      "--visibility": true,
+      "-w,--web": false
+    },
+    "search repos": {
+      "--archived": false,
+      "--created": true,
+      "--followers": true,
+      "--forks": true,
+      "--good-first-issues": true,
+      "--help-wanted-issues": true,
+      "--include-forks": true,
+      "-q,--jq": true,
+      "--json": true,
+      "--language": true,
+      "--license": true,
+      "-L,--limit": true,
+      "--match": true,
+      "--number-topics": true,
+      "--order": true,
+      "--owner": true,
+      "--size": true,
+      "--sort": true,
+      "--stars": true,
+      "-t,--template": true,
+      "--topic": true,
+      "--updated": true,
+      "--visibility": true,
+      "-w,--web": false
+    },
+    "secret": {
+      "-R,--repo": true
+    },
+    "secret delete": {
+      "-a,--app": true,
+      "-e,--env": true,
+      "-o,--org": true,
+      "-u,--user": false,
+      "-R,--repo": true
+    },
+    "secret list": {
+      "-a,--app": true,
+      "-e,--env": true,
+      "-q,--jq": true,
+      "--json": true,
+      "-o,--org": true,
+      "-t,--template": true,
+      "-u,--user": false,
+      "-R,--repo": true
+    },
+    "secret set": {
+      "-a,--app": true,
+      "-b,--body": true,
+      "-e,--env": true,
+      "-f,--env-file": true,
+      "--no-repos-selected": false,
+      "--no-store": false,
+      "-o,--org": true,
+      "-r,--repos": true,
+      "-u,--user": false,
+      "-v,--visibility": true,
+      "-R,--repo": true
+    },
+    "skill": {},
+    "skill install": {
+      "--agent": true,
+      "--all": false,
+      "--allow-hidden-dirs": false,
+      "--dir": true,
+      "-f,--force": false,
+      "--from-local": false,
+      "--pin": true,
+      "--scope": true,
+      "--upstream": false
+    },
+    "skill list": {
+      "--agent": true,
+      "--dir": true,
+      "-q,--jq": true,
+      "--json": true,
+      "--scope": true,
+      "-t,--template": true
+    },
+    "skill preview": {
+      "--allow-hidden-dirs": false
+    },
+    "skill publish": {
+      "--dry-run": false,
+      "--fix": false,
+      "--tag": true
+    },
+    "skill search": {
+      "-q,--jq": true,
+      "--json": true,
+      "-L,--limit": true,
+      "--owner": true,
+      "--page": true,
+      "-t,--template": true
+    },
+    "skill update": {
+      "--all": false,
+      "--dir": true,
+      "--dry-run": false,
+      "--force": false,
+      "--unpin": false
+    },
+    "ssh-key": {},
+    "ssh-key add": {
+      "-t,--title": true,
+      "--type": true
+    },
+    "ssh-key delete": {
+      "-y,--yes": false
+    },
+    "ssh-key list": {},
+    "status": {
+      "-e,--exclude": true,
+      "-o,--org": true
+    },
+    "variable": {
+      "-R,--repo": true
+    },
+    "variable delete": {
+      "-e,--env": true,
+      "-o,--org": true,
+      "-R,--repo": true
+    },
+    "variable get": {
+      "-e,--env": true,
+      "-q,--jq": true,
+      "--json": true,
+      "-o,--org": true,
+      "-t,--template": true,
+      "-R,--repo": true
+    },
+    "variable list": {
+      "-e,--env": true,
+      "-q,--jq": true,
+      "--json": true,
+      "-o,--org": true,
+      "-t,--template": true,
+      "-R,--repo": true
+    },
+    "variable set": {
+      "-b,--body": true,
+      "-e,--env": true,
+      "-f,--env-file": true,
+      "-o,--org": true,
+      "-r,--repos": true,
+      "-v,--visibility": true,
+      "-R,--repo": true
+    },
+    "workflow": {
+      "-R,--repo": true
+    },
+    "workflow disable": {
+      "-R,--repo": true
+    },
+    "workflow enable": {
+      "-R,--repo": true
+    },
+    "workflow list": {
+      "-a,--all": false,
+      "-q,--jq": true,
+      "--json": true,
+      "-L,--limit": true,
+      "-t,--template": true,
+      "-R,--repo": true
+    },
+    "workflow run": {
+      "-F,--field": true,
+      "--json": false,
+      "-f,--raw-field": true,
+      "-r,--ref": true,
+      "-R,--repo": true
+    },
+    "workflow view": {
+      "-r,--ref": true,
+      "-w,--web": false,
+      "-y,--yaml": false,
+      "-R,--repo": true
+    }
+  },
+  "json_fields": {
+    "agent-task list": [
+      "completedAt",
+      "createdAt",
+      "id",
+      "name",
+      "pullRequestNumber",
+      "pullRequestState",
+      "pullRequestTitle",
+      "pullRequestUrl",
+      "repository",
+      "state",
+      "updatedAt",
+      "user"
+    ],
+    "agent-task view": [
+      "completedAt",
+      "createdAt",
+      "id",
+      "name",
+      "pullRequestNumber",
+      "pullRequestState",
+      "pullRequestTitle",
+      "pullRequestUrl",
+      "repository",
+      "state",
+      "updatedAt",
+      "user"
+    ],
+    "auth status": [
+      "hosts"
+    ],
+    "cache list": [
+      "createdAt",
+      "id",
+      "key",
+      "lastAccessedAt",
+      "ref",
+      "sizeInBytes",
+      "version"
+    ],
+    "codespace list": [
+      "createdAt",
+      "displayName",
+      "gitStatus",
+      "lastUsedAt",
+      "machineName",
+      "name",
+      "owner",
+      "repository",
+      "state",
+      "vscsTarget"
+    ],
+    "codespace ports": [
+      "browseUrl",
+      "label",
+      "sourcePort",
+      "visibility"
+    ],
+    "codespace view": [
+      "billableOwner",
+      "createdAt",
+      "devcontainerPath",
+      "displayName",
+      "environmentId",
+      "gitStatus",
+      "idleTimeoutMinutes",
+      "lastUsedAt",
+      "location",
+      "machineDisplayName",
+      "machineName",
+      "name",
+      "owner",
+      "prebuild",
+      "recentFolders",
+      "repository",
+      "retentionExpiresAt",
+      "retentionPeriodDays",
+      "state",
+      "vscsTarget"
+    ],
+    "discussion list": [
+      "answerChosenAt",
+      "answerChosenBy",
+      "answered",
+      "author",
+      "body",
+      "category",
+      "closed",
+      "closedAt",
+      "createdAt",
+      "id",
+      "labels",
+      "locked",
+      "number",
+      "stateReason",
+      "title",
+      "updatedAt",
+      "url"
+    ],
+    "discussion view": [
+      "answerChosenAt",
+      "answerChosenBy",
+      "answered",
+      "author",
+      "body",
+      "category",
+      "closed",
+      "closedAt",
+      "comments",
+      "createdAt",
+      "id",
+      "labels",
+      "locked",
+      "number",
+      "reactionGroups",
+      "state",
+      "stateReason",
+      "title",
+      "updatedAt",
+      "url"
+    ],
+    "event subscription create": [
+      "createdAt",
+      "eventTypes",
+      "eventsUrl",
+      "expiresAt",
+      "id",
+      "resourceUrl",
+      "url"
+    ],
+    "event subscription list": [
+      "createdAt",
+      "eventTypes",
+      "eventsUrl",
+      "expiresAt",
+      "id",
+      "resourceUrl",
+      "url"
+    ],
+    "event subscription view": [
+      "createdAt",
+      "eventTypes",
+      "eventsUrl",
+      "expiresAt",
+      "id",
+      "resourceUrl",
+      "url"
+    ],
+    "extension search": [
+      "createdAt",
+      "defaultBranch",
+      "description",
+      "forksCount",
+      "fullName",
+      "hasDownloads",
+      "hasIssues",
+      "hasPages",
+      "hasProjects",
+      "hasWiki",
+      "homepage",
+      "id",
+      "isArchived",
+      "isDisabled",
+      "isFork",
+      "isPrivate",
+      "language",
+      "license",
+      "name",
+      "openIssuesCount",
+      "owner",
+      "pushedAt",
+      "size",
+      "stargazersCount",
+      "updatedAt",
+      "url",
+      "visibility",
+      "watchersCount"
+    ],
+    "issue artifact list": [
+      "body",
+      "bodyHtml",
+      "createdAt",
+      "creator",
+      "description",
+      "id",
+      "name",
+      "number",
+      "type",
+      "updatedAt",
+      "updatedByActor",
+      "url"
+    ],
+    "issue artifact view": [
+      "body",
+      "bodyHtml",
+      "createdAt",
+      "creator",
+      "description",
+      "id",
+      "name",
+      "number",
+      "type",
+      "updatedAt",
+      "updatedByActor",
+      "url",
+      "versions"
+    ],
+    "issue list": [
+      "assignees",
+      "author",
+      "blockedBy",
+      "blocking",
+      "body",
+      "closed",
+      "closedAt",
+      "closedByPullRequestsReferences",
+      "comments",
+      "createdAt",
+      "id",
+      "isPinned",
+      "issueType",
+      "labels",
+      "milestone",
+      "number",
+      "parent",
+      "projectCards",
+      "projectItems",
+      "reactionGroups",
+      "state",
+      "stateReason",
+      "subIssues",
+      "subIssuesSummary",
+      "title",
+      "updatedAt",
+      "url"
+    ],
+    "issue status": [
+      "assignees",
+      "author",
+      "blockedBy",
+      "blocking",
+      "body",
+      "closed",
+      "closedAt",
+      "closedByPullRequestsReferences",
+      "comments",
+      "createdAt",
+      "id",
+      "isPinned",
+      "issueType",
+      "labels",
+      "milestone",
+      "number",
+      "parent",
+      "projectCards",
+      "projectItems",
+      "reactionGroups",
+      "state",
+      "stateReason",
+      "subIssues",
+      "subIssuesSummary",
+      "title",
+      "updatedAt",
+      "url"
+    ],
+    "issue view": [
+      "assignees",
+      "author",
+      "blockedBy",
+      "blocking",
+      "body",
+      "closed",
+      "closedAt",
+      "closedByPullRequestsReferences",
+      "comments",
+      "createdAt",
+      "id",
+      "isPinned",
+      "issueType",
+      "labels",
+      "milestone",
+      "number",
+      "parent",
+      "projectCards",
+      "projectItems",
+      "reactionGroups",
+      "state",
+      "stateReason",
+      "subIssues",
+      "subIssuesSummary",
+      "title",
+      "updatedAt",
+      "url"
+    ],
+    "label list": [
+      "color",
+      "createdAt",
+      "description",
+      "id",
+      "isDefault",
+      "name",
+      "updatedAt",
+      "url"
+    ],
+    "pr checks": [
+      "bucket",
+      "completedAt",
+      "description",
+      "event",
+      "link",
+      "name",
+      "startedAt",
+      "state",
+      "workflow"
+    ],
+    "pr list": [
+      "additions",
+      "assignees",
+      "author",
+      "autoMergeRequest",
+      "baseRefName",
+      "baseRefOid",
+      "body",
+      "changedFiles",
+      "closed",
+      "closedAt",
+      "closingIssuesReferences",
+      "comments",
+      "commits",
+      "createdAt",
+      "deletions",
+      "files",
+      "fullDatabaseId",
+      "headRefName",
+      "headRefOid",
+      "headRepository",
+      "headRepositoryOwner",
+      "id",
+      "isCrossRepository",
+      "isDraft",
+      "labels",
+      "latestReviews",
+      "maintainerCanModify",
+      "mergeCommit",
+      "mergeStateStatus",
+      "mergeable",
+      "mergedAt",
+      "mergedBy",
+      "milestone",
+      "number",
+      "potentialMergeCommit",
+      "projectCards",
+      "projectItems",
+      "reactionGroups",
+      "reviewDecision",
+      "reviewRequests",
+      "reviews",
+      "state",
+      "statusCheckRollup",
+      "title",
+      "updatedAt",
+      "url"
+    ],
+    "pr status": [
+      "additions",
+      "assignees",
+      "author",
+      "autoMergeRequest",
+      "baseRefName",
+      "baseRefOid",
+      "body",
+      "changedFiles",
+      "closed",
+      "closedAt",
+      "closingIssuesReferences",
+      "comments",
+      "commits",
+      "createdAt",
+      "deletions",
+      "files",
+      "fullDatabaseId",
+      "headRefName",
+      "headRefOid",
+      "headRepository",
+      "headRepositoryOwner",
+      "id",
+      "isCrossRepository",
+      "isDraft",
+      "labels",
+      "latestReviews",
+      "maintainerCanModify",
+      "mergeCommit",
+      "mergeStateStatus",
+      "mergeable",
+      "mergedAt",
+      "mergedBy",
+      "milestone",
+      "number",
+      "potentialMergeCommit",
+      "projectCards",
+      "projectItems",
+      "reactionGroups",
+      "reviewDecision",
+      "reviewRequests",
+      "reviews",
+      "state",
+      "statusCheckRollup",
+      "title",
+      "updatedAt",
+      "url"
+    ],
+    "pr view": [
+      "additions",
+      "assignees",
+      "author",
+      "autoMergeRequest",
+      "baseRefName",
+      "baseRefOid",
+      "body",
+      "changedFiles",
+      "closed",
+      "closedAt",
+      "closingIssuesReferences",
+      "comments",
+      "commits",
+      "createdAt",
+      "deletions",
+      "files",
+      "fullDatabaseId",
+      "headRefName",
+      "headRefOid",
+      "headRepository",
+      "headRepositoryOwner",
+      "id",
+      "isCrossRepository",
+      "isDraft",
+      "labels",
+      "latestReviews",
+      "maintainerCanModify",
+      "mergeCommit",
+      "mergeStateStatus",
+      "mergeable",
+      "mergedAt",
+      "mergedBy",
+      "milestone",
+      "number",
+      "potentialMergeCommit",
+      "projectCards",
+      "projectItems",
+      "reactionGroups",
+      "reviewDecision",
+      "reviewRequests",
+      "reviews",
+      "state",
+      "statusCheckRollup",
+      "title",
+      "updatedAt",
+      "url"
+    ],
+    "release list": [
+      "createdAt",
+      "isDraft",
+      "isImmutable",
+      "isLatest",
+      "isPrerelease",
+      "name",
+      "publishedAt",
+      "tagName"
+    ],
+    "release view": [
+      "apiUrl",
+      "assets",
+      "author",
+      "body",
+      "createdAt",
+      "databaseId",
+      "id",
+      "isDraft",
+      "isImmutable",
+      "isPrerelease",
+      "name",
+      "publishedAt",
+      "tagName",
+      "tarballUrl",
+      "targetCommitish",
+      "uploadUrl",
+      "url",
+      "zipballUrl"
+    ],
+    "repo autolink list": [
+      "id",
+      "isAlphanumeric",
+      "keyPrefix",
+      "urlTemplate"
+    ],
+    "repo autolink view": [
+      "id",
+      "isAlphanumeric",
+      "keyPrefix",
+      "urlTemplate"
+    ],
+    "repo deploy-key list": [
+      "createdAt",
+      "id",
+      "key",
+      "readOnly",
+      "title"
+    ],
+    "repo list": [
+      "archivedAt",
+      "assignableUsers",
+      "codeOfConduct",
+      "contactLinks",
+      "createdAt",
+      "defaultBranchRef",
+      "deleteBranchOnMerge",
+      "description",
+      "diskUsage",
+      "forkCount",
+      "fundingLinks",
+      "hasDiscussionsEnabled",
+      "hasIssuesEnabled",
+      "hasProjectsEnabled",
+      "hasWikiEnabled",
+      "homepageUrl",
+      "id",
+      "isArchived",
+      "isBlankIssuesEnabled",
+      "isEmpty",
+      "isFork",
+      "isInOrganization",
+      "isMirror",
+      "isPrivate",
+      "isSecurityPolicyEnabled",
+      "isTemplate",
+      "isUserConfigurationRepository",
+      "issueTemplates",
+      "issues",
+      "labels",
+      "languages",
+      "latestRelease",
+      "licenseInfo",
+      "mentionableUsers",
+      "mergeCommitAllowed",
+      "milestones",
+      "mirrorUrl",
+      "name",
+      "nameWithOwner",
+      "openGraphImageUrl",
+      "owner",
+      "parent",
+      "primaryLanguage",
+      "projects",
+      "projectsV2",
+      "pullRequestTemplates",
+      "pullRequests",
+      "pushedAt",
+      "rebaseMergeAllowed",
+      "repositoryTopics",
+      "securityPolicyUrl",
+      "squashMergeAllowed",
+      "sshUrl",
+      "stargazerCount",
+      "templateRepository",
+      "updatedAt",
+      "url",
+      "usesCustomOpenGraphImage",
+      "viewerCanAdminister",
+      "viewerDefaultCommitEmail",
+      "viewerDefaultMergeMethod",
+      "viewerHasStarred",
+      "viewerPermission",
+      "viewerPossibleCommitEmails",
+      "viewerSubscription",
+      "visibility",
+      "watchers"
+    ],
+    "repo read-dir": [
+      "gitSHA",
+      "gitType",
+      "mode",
+      "modeOctal",
+      "name",
+      "nameRaw",
+      "path",
+      "pathRaw",
+      "size",
+      "submodule",
+      "type"
+    ],
+    "repo read-file": [
+      "content",
+      "downloadUrl",
+      "encoding",
+      "gitSHA",
+      "gitUrl",
+      "htmlUrl",
+      "name",
+      "path",
+      "size",
+      "type",
+      "url"
+    ],
+    "repo view": [
+      "archivedAt",
+      "assignableUsers",
+      "codeOfConduct",
+      "contactLinks",
+      "createdAt",
+      "defaultBranchRef",
+      "deleteBranchOnMerge",
+      "description",
+      "diskUsage",
+      "forkCount",
+      "fundingLinks",
+      "hasDiscussionsEnabled",
+      "hasIssuesEnabled",
+      "hasProjectsEnabled",
+      "hasWikiEnabled",
+      "homepageUrl",
+      "id",
+      "isArchived",
+      "isBlankIssuesEnabled",
+      "isEmpty",
+      "isFork",
+      "isInOrganization",
+      "isMirror",
+      "isPrivate",
+      "isSecurityPolicyEnabled",
+      "isTemplate",
+      "isUserConfigurationRepository",
+      "issueTemplates",
+      "issues",
+      "labels",
+      "languages",
+      "latestRelease",
+      "licenseInfo",
+      "mentionableUsers",
+      "mergeCommitAllowed",
+      "milestones",
+      "mirrorUrl",
+      "name",
+      "nameWithOwner",
+      "openGraphImageUrl",
+      "owner",
+      "parent",
+      "primaryLanguage",
+      "projects",
+      "projectsV2",
+      "pullRequestTemplates",
+      "pullRequests",
+      "pushedAt",
+      "rebaseMergeAllowed",
+      "repositoryTopics",
+      "securityPolicyUrl",
+      "squashMergeAllowed",
+      "sshUrl",
+      "stargazerCount",
+      "templateRepository",
+      "updatedAt",
+      "url",
+      "usesCustomOpenGraphImage",
+      "viewerCanAdminister",
+      "viewerDefaultCommitEmail",
+      "viewerDefaultMergeMethod",
+      "viewerHasStarred",
+      "viewerPermission",
+      "viewerPossibleCommitEmails",
+      "viewerSubscription",
+      "visibility",
+      "watchers"
+    ],
+    "run list": [
+      "attempt",
+      "conclusion",
+      "createdAt",
+      "databaseId",
+      "displayTitle",
+      "event",
+      "headBranch",
+      "headSha",
+      "name",
+      "number",
+      "startedAt",
+      "status",
+      "updatedAt",
+      "url",
+      "workflowDatabaseId",
+      "workflowName"
+    ],
+    "run view": [
+      "attempt",
+      "conclusion",
+      "createdAt",
+      "databaseId",
+      "displayTitle",
+      "event",
+      "headBranch",
+      "headSha",
+      "jobs",
+      "name",
+      "number",
+      "startedAt",
+      "status",
+      "updatedAt",
+      "url",
+      "workflowDatabaseId",
+      "workflowName"
+    ],
+    "search code": [
+      "path",
+      "repository",
+      "sha",
+      "textMatches",
+      "url"
+    ],
+    "search commits": [
+      "author",
+      "commit",
+      "committer",
+      "id",
+      "parents",
+      "repository",
+      "sha",
+      "url"
+    ],
+    "search issues": [
+      "assignees",
+      "author",
+      "authorAssociation",
+      "body",
+      "closedAt",
+      "commentsCount",
+      "createdAt",
+      "id",
+      "isLocked",
+      "isPullRequest",
+      "labels",
+      "number",
+      "repository",
+      "state",
+      "title",
+      "updatedAt",
+      "url"
+    ],
+    "search prs": [
+      "assignees",
+      "author",
+      "authorAssociation",
+      "body",
+      "closedAt",
+      "commentsCount",
+      "createdAt",
+      "id",
+      "isDraft",
+      "isLocked",
+      "isPullRequest",
+      "labels",
+      "number",
+      "repository",
+      "state",
+      "title",
+      "updatedAt",
+      "url"
+    ],
+    "search repos": [
+      "createdAt",
+      "defaultBranch",
+      "description",
+      "forksCount",
+      "fullName",
+      "hasDownloads",
+      "hasIssues",
+      "hasPages",
+      "hasProjects",
+      "hasWiki",
+      "homepage",
+      "id",
+      "isArchived",
+      "isDisabled",
+      "isFork",
+      "isPrivate",
+      "language",
+      "license",
+      "name",
+      "openIssuesCount",
+      "owner",
+      "pushedAt",
+      "size",
+      "stargazersCount",
+      "updatedAt",
+      "url",
+      "visibility",
+      "watchersCount"
+    ],
+    "secret list": [
+      "name",
+      "numSelectedRepos",
+      "selectedReposURL",
+      "updatedAt",
+      "visibility"
+    ],
+    "skill list": [
+      "agentHosts",
+      "path",
+      "pinned",
+      "scope",
+      "skillName",
+      "sourceURL",
+      "version"
+    ],
+    "skill search": [
+      "description",
+      "namespace",
+      "path",
+      "repo",
+      "skillName",
+      "stars"
+    ],
+    "variable get": [
+      "createdAt",
+      "name",
+      "numSelectedRepos",
+      "selectedReposURL",
+      "updatedAt",
+      "value",
+      "visibility"
+    ],
+    "variable list": [
+      "createdAt",
+      "name",
+      "numSelectedRepos",
+      "selectedReposURL",
+      "updatedAt",
+      "value",
+      "visibility"
+    ],
+    "workflow list": [
+      "id",
+      "name",
+      "path",
+      "state"
+    ]
+  }
+}

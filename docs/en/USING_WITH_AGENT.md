@@ -1,5 +1,7 @@
 # Using This Project With an Agent
 
+Check the installed build with `gc version`, `gc help reference` and the specific command's `--help`. See the [command guide](gh-compatibility.md#command-guide) and [gh 2.108.0 comparison](../gh-2.108.0.md). A listed command can explicitly refuse an operation. Confirm the repository and account before writes; ask separately before changing global Git helpers, running an extension, installing agent instructions or publishing a release. Review downloaded content as untrusted input.
+
 ## What You Can Ask an Agent To Do
 
 You can ask an agent to help you:
@@ -109,7 +111,7 @@ The documented auth commands are:
 ```bash
 gc auth login
 gc auth status
-gc auth token
+gc auth status --active --json hosts
 gc auth logout
 ```
 

@@ -100,6 +100,19 @@ class RepoService:
     def delete(self, owner: str, repo: str) -> Any | None:
         return self.client.delete(f"/repos/{owner}/{repo}")
 
+    def archive(self, owner: str, repo: str, archived: bool) -> Any | None:
+        path = f"/org/{_segment(owner)}/repo/{_segment(repo)}/status"
+        return self.client.put(path, json={"status": 2 if archived else 0})
+
+    def set_modules(self, owner: str, repo: str, **data: bool) -> Any | None:
+        return self.client.put(f"{_repository_path(owner, repo)}/module/setting", json=data)
+
+    def set_forking(self, owner: str, repo: str, allowed: bool) -> Any | None:
+        return self.client.put(f"{_repository_path(owner, repo)}/repo_settings", json={"disable_fork": not allowed})
+
+    def set_pull_settings(self, owner: str, repo: str, **data: bool) -> Any | None:
+        return self.client.put(f"{_repository_path(owner, repo)}/pull_request_settings", json=data)
+
     def fork(self, owner: str, repo: str, **data: Any) -> Any | None:
         payload = {k: v for k, v in data.items() if v is not None}
         return self.client.post(f"/repos/{owner}/{repo}/forks", json=payload or None)

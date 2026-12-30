@@ -128,7 +128,7 @@ def test_filtered_empty_first_page_cannot_prove_directory(install, path):
 @pytest.mark.parametrize(
     "args",
     [
-        ["-R", "o/r"],
+        ["-R", "o/r", "--all"],
         ["--ref", "main", "-R", "github.com/o/r"],
         ["--ref", "invalid..ref", "-R", "o/r"],
         ["--ref", "main", "-R", "o/r", "../escape"],
@@ -323,8 +323,8 @@ def test_json_selected_keys_and_max_page_hint(install):
         ["--json", "--per-page", "0"],
         ["--json", "--per-page", "101"],
         ["--json", "--page", str(MAX_PAGE + 1)],
-        ["--json", "--jq", "."],
-        ["--json", "--template", "{{.path}}"],
+        ["--jq", "."],
+        ["--template", "{{.path}}"],
     ],
 )
 def test_invalid_json_selector_or_page_fails_before_lookup(install, monkeypatch, options):

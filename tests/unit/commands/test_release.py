@@ -76,6 +76,145 @@ def harness(monkeypatch):
     return run, client
 
 
+HEAD = "a" * 40
+OLD = "b" * 40
+COMMIT = {"sha": HEAD, "commit": {"message": "Fix crash\n\nDetails"}}
+TAGS = [{"name": "v1", "commit": {"sha": OLD}}, {"name": "v2", "commit": {"sha": HEAD}}]
+
+
+def test_generated_notes_compare_remote_tags_and_keep_prefix(harness):
+    run, c = harness
+    c.get.side_effect = [[ROW], TAGS, TAGS, {"commits": [COMMIT], "truncated": 0}]
+    c.post.side_effect = lambda _path, json: json
+    out = run("new", "v2", "--generate-notes", "--fail-on-no-commits", "-n", "Highlights", "-t", "Title")
+    assert out.exit_code == 0, out.exception
+    assert c.get.call_args_list[-1] == call(f"/repos/o/r/compare/{OLD}...{HEAD}")
+    c.post.assert_called_once_with(
+        BASE,
+        json={"tag_name": "v2", "name": "Title", "body": "Highlights\n\n## What's Changed\n* Fix crash (aaaaaaa)"},
+    )
+
+
+def test_generated_notes_pin_missing_tag_to_resolved_target(harness):
+    run, c = harness
+    c.get.side_effect = [TAGS, COMMIT, TAGS, {"commits": [COMMIT]}]
+    c.post.side_effect = lambda _path, json: json
+    out = run("create", "v3", "--generate-notes", "--notes-start-tag", "v1", "--target", "team/main")
+    assert out.exit_code == 0, out.exception
+    assert c.get.call_args_list[1] == call("/repos/o/r/commits/team%2Fmain")
+    assert c.post.call_args.kwargs["json"]["target_commitish"] == HEAD
+    assert c.post.call_args.kwargs["json"]["name"] == "v3"
+
+
+def test_first_release_commit_history_and_no_impact_guard(harness):
+    run, c = harness
+    c.post.side_effect = lambda _path, json: json
+    c.get.side_effect = [[], [], [COMMIT], [COMMIT], []]
+    assert run("create", "v1", "--generate-notes", "--fail-on-no-commits").exit_code == 0
+    c.get.assert_called_with("/repos/o/r/commits", params={"sha": HEAD, "page": 1, "per_page": 100})
+    assert "Fix crash" in c.post.call_args.kwargs["json"]["body"]
+    assert run("create", "v1", "--fail-on-no-commits").exit_code == 0
+    assert c.get.call_count == 5
+
+
+@pytest.mark.parametrize(
+    "comparison",
+    [{"commits": []}, {"commits": [COMMIT], "truncated": 1}, {}, {"commits": [None]}, {"commits": [COMMIT, COMMIT]}],
+)
+def test_guard_rejects_empty_or_unreliable_comparisons(harness, comparison):
+    run, c = harness
+    c.get.side_effect = [[ROW], TAGS, TAGS, comparison]
+    result = run("create", "v2", "--generate-notes", "--fail-on-no-commits")
+    assert result.exit_code != 0
+    c.post.assert_not_called()
+
+
+def test_start_tag_cannot_bypass_last_release_guard(harness):
+    run, c = harness
+    c.get.side_effect = [[{**ROW, "tag_name": "v2"}], TAGS, TAGS]
+    result = run("create", "v2", "--generate-notes", "--notes-start-tag", "v1", "--fail-on-no-commits")
+    assert "No new commits" in result.output
+    c.post.assert_not_called()
+
+
+def test_tag_annotation_and_lightweight_commit_fallback(harness):
+    run, c = harness
+    c.post.side_effect = lambda _path, json: json
+    c.get.side_effect = [[{**TAGS[1], "message": "Annotation\n"}], TAGS, COMMIT, TAGS, {"sha": OLD}]
+    assert run("create", "v2", "--notes-from-tag", "--verify-tag").exit_code == 0
+    assert c.post.call_args.kwargs["json"]["body"] == "Annotation"
+    assert run("create", "v2", "--notes-from-tag").exit_code == 0
+    c.get.assert_called_with(f"/repos/o/r/commits/{HEAD}")
+    assert c.post.call_args.kwargs["json"]["body"] == COMMIT["commit"]["message"]
+    assert run("create", "v2", "--notes-from-tag").exit_code != 0
+    assert c.post.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["create", "v1", "--notes-from-tag", "--generate-notes"],
+        ["create", "v1", "--notes-start-tag", "old"],
+        ["create", "v1", "--draft"],
+        ["create", "v1", "--discussion-category", "General"],
+        ["edit", "v1", "--discussion-category", "General"],
+        ["edit", "v1", "--draft", "-n", "hello"],
+        ["edit", "v1", "--tag", "v2", "-n", "hello"],
+        ["edit", "v1", "--target", "main", "-n", "hello"],
+        ["download", "v1", "--allow-escape-sequences"],
+        ["delete", "v1", "--cleanup-tag", "-y"],
+        ["verify", "--format", "json", "-q", "."],
+        ["verify-asset", "file", "--format", "json"],
+        ["verify-asset", "v1", "file", "-t", "{{.}}"],
+    ],
+)
+def test_unavailable_and_conflicting_options_do_not_send_requests(harness, args):
+    run, c = harness
+    result = run(*args)
+    assert result.exit_code != 0 and "Error:" in result.output
+    assert "No such" not in result.output and "Missing argument" not in result.output
+    assert not c.mock_calls
+
+
+def test_edit_verifies_tag_before_read_and_patch(harness):
+    run, c = harness
+    c.get.side_effect = [[], TAGS, ROW]
+    c.patch.return_value = {**ROW, "body": "new"}
+    assert run("edit", "v1", "--verify-tag", "-n", "new").exit_code != 0
+    c.patch.assert_not_called()
+    assert run("edit", "v1", "--verify-tag", "--tag", "v1", "-n", "new").exit_code == 0
+    c.patch.assert_called_once_with(BASE + "/v1", json={"body": "new", "name": "Release"})
+
+
+def test_list_excludes_drafts_and_projects_public_urls(harness):
+    run, c = harness
+    c.get.side_effect = [[{"tag_name": "draft", "draft": True}], [{**ROW, "created_at": "today"}]]
+    out = run(
+        "-R", "o/r", "ls", "--exclude-drafts", "-L1", "--json", "apiUrl,isDraft,isImmutable,publishedAt,zipballUrl"
+    )
+    assert json.loads(out.output) == [
+        {
+            "apiUrl": "https://api.gitcode.com/api/v5/repos/o/r/releases/tags/v1",
+            "isDraft": False,
+            "isImmutable": None,
+            "publishedAt": "today",
+            "zipballUrl": ARCH["browser_download_url"],
+        }
+    ]
+    c.get.side_effect = [{**ROW, "assets": [{**ARCH, "type": "SOURCE", "browser_download_url": STORAGE}]}]
+    assert json.loads(run("view", "--json", "zipballUrl,uploadUrl").output) == {"zipballUrl": None, "uploadUrl": None}
+
+
+def test_glob_upload_selection_precedes_publication(harness, tmp_path):
+    run, c = harness
+    for name in ("b.zip", "a.zip"):
+        (tmp_path / name).write_bytes(DATA)
+    assert cmd._files([str(tmp_path / "*.zip")]) == (tmp_path / "a.zip", tmp_path / "b.zip")
+    assert run("create", "v1", str(tmp_path / "*.whl")).exit_code != 0
+    assert run("upload", "v1", str(tmp_path / "a.zip#Label")).exit_code != 0
+    assert not c.mock_calls
+
+
 def test_list_view_and_browser(harness, monkeypatch):
     run, client = harness
     client.get.return_value = [ROW]
@@ -599,6 +738,73 @@ def test_create_safe_missing_parent_and_initialize_destination(harness, tmp_path
     with pytest.raises(GCError, match="components"):
         with local.directory(tmp_path / ".."):
             pytest.fail("traversal was accepted")
+
+
+RAW_SOURCES = [
+    {
+        "name": f"v0.0.1.{ext}",
+        "type": "source",
+        "browser_download_url": f"https://raw.gitcode.com/o/r/archive/refs/heads/v0.0.1.{ext}",
+        "url": None,
+    }
+    for ext in ("zip", "tar.gz", "tar.bz2", "tar")
+]
+RAW_RELEASE = {**ROW, "tag_name": "v0.0.1", "assets": RAW_SOURCES}
+
+
+def test_observed_source_archives_are_not_attachments(harness):
+    run, c = harness
+    c.get.return_value = RAW_RELEASE
+    result = run("view", "v0.0.1", "--json", "tagName,name,body,url")
+    assert result.exit_code == 0, result.exception
+    assert json.loads(result.output) == {"tagName": "v0.0.1", "name": "Release", "body": "Notes", "url": None}
+    view = run("view", "v0.0.1")
+    assert view.exit_code == 0 and "asset:" not in view.output
+    assert json.loads(run("view", "--json", "assets").output) == {"assets": []}
+    c.get.return_value = [{**RAW_RELEASE, "assets": [*RAW_SOURCES, FILE]}]
+    assert "v0.0.1" in run("list").output
+    projected = json.loads(run("list", "--json", "assets,zipballUrl,tarballUrl").output)[0]
+    assert [item["name"] for item in projected["assets"]] == ["build.zip"]
+    assert projected["zipballUrl"] is None
+    assert projected["tarballUrl"] is None
+    assert all(item["type"] == "source" for item in RAW_SOURCES)
+
+
+@pytest.mark.parametrize("ext", ["zip", "tar.gz"])
+def test_raw_branch_archive_is_never_downloaded_as_a_tag(harness, monkeypatch, ext):
+    run, c = harness
+    c.get.return_value = RAW_RELEASE
+    transfer = MagicMock(return_value=Response())
+    monkeypatch.setattr(binary, "_open", transfer)
+    assert run("download", "v0.0.1", "-p", "*", "-O", "-").exit_code != 0
+    transfer.assert_not_called()
+    result = run("download", "v0.0.1", "-A", ext, "-O", "-")
+    assert result.exit_code != 0 and not result.stdout_bytes
+    transfer.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"browser_download_url": "https://raw.gitcode.com/other/r/archive/refs/heads/v0.0.1.zip"},
+        {"browser_download_url": "https://raw.gitcode.com/o/r/archive/refs/heads/other.zip"},
+        {"browser_download_url": RAW_SOURCES[0]["browser_download_url"] + "?access_token=synthetic"},
+        {"browser_download_url": "https://evil.invalid/o/r/archive/refs/heads/v0.0.1.zip"},
+        {"type": "unknown"},
+    ],
+)
+def test_unrelated_metadata_skips_unrecognized_assets_but_download_fails_closed(harness, monkeypatch, override):
+    run, c = harness
+    invalid = {**RAW_RELEASE, "assets": [{**RAW_SOURCES[0], **override}]}
+    c.get.side_effect = [invalid, [invalid], invalid, invalid, RAW_RELEASE, invalid]
+    transfer = MagicMock()
+    monkeypatch.setattr(binary, "_open", transfer)
+    assert json.loads(run("view", "--json", "tagName").output) == {"tagName": "v0.0.1"}
+    assert json.loads(run("list", "--json", "name").output) == [{"name": "Release"}]
+    assert run("view", "--json", "assets").exit_code != 0
+    for _ in range(2):
+        assert run("download", "v0.0.1", "-A", "zip", "-O", "-").exit_code != 0
+    transfer.assert_not_called()
 
 
 def test_legacy_archive_example_is_not_classified_as_an_uploaded_file(harness):

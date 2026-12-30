@@ -4,6 +4,8 @@
 `release/1` 分支。省略 `--branch` 时，gc 读取**父仓库而非 fork 的默认分支**；
 父仓库或默认分支不明确时，需要显式指定 `--branch`。[GitCode 官方说明](https://docs.gitcode.com/docs/apis/put-api-v-5-repos-owner-repo-sync-repo/)指出不传分支会更新所有分支，因此 CLI 从不发送缺少分支的同步请求。
 
+`--source OWNER/PARENT` 要求现有父仓库与指定值匹配，不能改从其他仓库同步。
+
 同步写入前，gc 读取目标的[仓库详情](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo/)。
 `fork` 字段仅接受布尔值或严格整数 0/1；非 fork 或信息含糊都不发起同步。
 gc 仅发起一次同步，只有收到布尔值 `repo_sync_result=true` 才报告成功。

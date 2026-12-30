@@ -6,6 +6,7 @@ import re
 import shutil
 from collections.abc import Callable
 from contextlib import contextmanager
+from glob import glob, has_magic
 from pathlib import Path
 from tempfile import TemporaryFile
 from typing import BinaryIO, cast
@@ -16,12 +17,15 @@ import click
 from .. import release_assets as binary
 from .. import release_files as local
 from .. import repo_read
+from ..adapters.capabilities import unsupported
+from ..adapters.releases import prepare_release
+from ..client import BASE_URL
 from ..errors import GCError
 from ..formatters import output_result
 from ..helptext import GCSectionGroup, set_gc_help
 from ..repo import is_single_ref, resolve_repo
 from ..services.releases import ReleaseService, release_record, tag_segment
-from ..utils import open_in_browser, safe_echo
+from ..utils import confirm, open_in_browser, safe_echo
 
 repo_option = click.option("-R", "--repo", "repo_name", help="Select [HOST/]OWNER/REPO.")
 title_option = click.option("-t", "--title", help="Release name.")
@@ -30,21 +34,32 @@ file_option = click.option(
     "-F", "--notes-file", type=click.File("r", encoding="utf-8"), help="Read notes; '-' uses stdin."
 )
 pre_option = click.option("-p", "--prerelease", is_flag=True, help="Mark as a prerelease.")
-latest_option = click.option("--latest", is_flag=True, help="Set GitCode's latest release status.")
+latest_option = click.option("--latest", is_flag=True, help="Set latest status. GitCode cannot explicitly unset it.")
+discussion_option = click.option("--discussion-category", help="Unavailable: GitCode cannot start release discussions.")
+verify_option = click.option("--verify-tag", is_flag=True, help="Require an exact remote tag before writing.")
 json_option = click.option("--json", "fields", help="Comma-separated fields.")
 jq_option = click.option("-q", "--jq", help="Filter JSON output with jq.")
 template_option = click.option("--template", "-t", help="Format JSON output using a template.")
 FIELDS = [
+    "apiUrl",
     "assets",
     "author",
     "body",
     "createdAt",
+    "databaseId",
+    "id",
+    "isDraft",
+    "isImmutable",
     "isLatest",
     "isPrerelease",
     "name",
+    "publishedAt",
     "tagName",
     "targetCommitish",
+    "tarballUrl",
+    "uploadUrl",
     "url",
+    "zipballUrl",
 ]
 
 _SOURCE_ARCHIVE_SUFFIXES = ("zip", "tar.gz", "tar.bz2", "tar")
@@ -55,7 +70,7 @@ _ARCHIVE_REPO = re.compile(rf"https://gitcode\.com/({_ARCHIVE_SEGMENT})/({_ARCHI
 @contextmanager
 def _service(ctx, repo_name):
     app = ctx.obj["app"]
-    owner, repo = resolve_repo(repo_name or app.repo)
+    owner, repo = resolve_repo(repo_name or ctx.meta.get("release_repo") or app.repo)
     client = app.client()
     try:
         yield ReleaseService(client, owner, repo), f"https://gitcode.com/{quote(owner, safe='')}/{quote(repo, safe='')}"
@@ -75,10 +90,36 @@ def _web(base: str, row: dict) -> str | None:
     return value
 
 
-def _project(row: dict, base: str) -> dict:
+def _project(row: dict, base: str, *, include_assets: bool = True) -> dict:
     status = row.get("release_status")
     author = row.get("author")
+    assets = None
+    archives: dict[str, str] = {}
+    tag = tag_segment(row["tag_name"])
+    if include_assets and isinstance(row.get("assets"), list):
+        assets = []
+        for name, asset in binary.asset_map(row).items():
+            if not _is_projected_archive(asset, base, row["tag_name"]):
+                assets.append({k: asset[k] for k in ("id", "name", "size", "digest") if k in asset})
+                continue
+            # Only project canonical public routes; never output transfer tickets.
+            url = asset.get("browser_download_url")
+            filename = quote(name, safe="")
+            if isinstance(url, str) and url == f"{base}/-/archive/{tag}/{filename}":
+                if name.endswith(".zip"):
+                    archives["zipballUrl"] = url
+                elif name.endswith(".tar.gz"):
+                    archives["tarballUrl"] = url
     return {
+        "apiUrl": f"{BASE_URL}repos{urlsplit(base).path}/releases/tags/{tag}",
+        "databaseId": row.get("id") if type(row.get("id")) is int else None,
+        "id": None,
+        "isDraft": row.get("draft", False) or status == "draft",
+        "isImmutable": row.get("immutable"),
+        "publishedAt": row.get("published_at", row.get("created_at")),
+        "tarballUrl": archives.get("tarballUrl"),
+        "uploadUrl": None,
+        "zipballUrl": archives.get("zipballUrl"),
         "tagName": row["tag_name"],
         "name": row.get("name"),
         "body": row.get("body"),
@@ -88,14 +129,7 @@ def _project(row: dict, base: str) -> dict:
         "isPrerelease": row.get("prerelease"),
         "targetCommitish": row.get("target_commitish"),
         "url": _web(base, row),
-        # Never render temporary transfer URLs, callback headers or query credentials.
-        "assets": [
-            {k: a[k] for k in ("id", "name", "size", "digest") if k in a}
-            for a in binary.asset_map(row).values()
-            if not _is_projected_archive(a, base, row["tag_name"])
-        ]
-        if isinstance(row.get("assets"), list)
-        else None,
+        "assets": assets,
     }
 
 
@@ -127,9 +161,49 @@ def _check_fields(fields):
         raise click.UsageError("Available JSON fields: " + ", ".join(FIELDS))
 
 
+def _needs_assets(fields, *, default: bool) -> bool:
+    if not fields:
+        return default
+    return any(field.strip() in {"assets", "zipballUrl", "tarballUrl"} for field in fields.split(","))
+
+
 @click.group("release", cls=GCSectionGroup, help="Manage GitCode releases and release attachments.")
-def release_group() -> None:
-    pass
+@repo_option
+@click.pass_context
+def release_group(ctx, repo_name) -> None:
+    if repo_name is not None:
+        ctx.meta["release_repo"] = repo_name
+
+
+@release_group.command("delete", help="Unavailable: GitCode has no standalone release deletion. Tags are preserved.")
+@click.argument("tag")
+@repo_option
+@click.option("--cleanup-tag", is_flag=True, help="Unavailable, including with --yes.")
+@click.option("-y", "--yes", is_flag=True, help="Skip confirmation where supported.")
+def release_delete(**_kwargs):
+    raise unsupported("RELEASE_DELETE")
+
+
+def _verification_options(fn):
+    fn = click.option("--format", type=click.Choice(["json"]), help="Attestation output format.")(fn)
+    return repo_option(jq_option(template_option(fn)))
+
+
+@release_group.command("verify", help="Unavailable: GitCode does not supply signed release attestations.")
+@click.argument("tag", required=False)
+@_verification_options
+def release_verify(**_kwargs):
+    raise unsupported("RELEASE_VERIFY")
+
+
+@release_group.command(
+    "verify-asset", help="Signed attestations unavailable. See check-digest for checksum comparison."
+)
+@click.argument("tag_or_file")
+@click.argument("file_path", required=False)
+@_verification_options
+def release_verify_asset(**_kwargs):
+    raise unsupported("RELEASE_VERIFY_ASSET")
 
 
 @release_group.command(
@@ -141,11 +215,12 @@ def release_group() -> None:
 @click.pass_context
 def release_check_digest(ctx, tag: str, file: Path, repo_name: str | None) -> None:
     app = ctx.obj["app"]
-    explicit = repo_name if repo_name is not None else app.repo
+    targets = [value for value in (repo_name, ctx.meta.get("release_repo"), app.repo) if value is not None]
+    explicit = targets[0] if targets else None
     if not explicit:
         raise click.UsageError("Use -R OWNER/REPO to select the repository explicitly.")
     owner, repo = resolve_repo(explicit)
-    if repo_name is not None and app.repo is not None and (not app.repo or resolve_repo(app.repo) != (owner, repo)):
+    if any(not value or resolve_repo(value) != (owner, repo) for value in targets[1:]):
         raise click.UsageError("The command and global --repo values disagree.")
     repo_read.validate_target(owner, repo, tag)
     name = binary.safe_name(file.name)
@@ -160,24 +235,41 @@ def release_check_digest(ctx, tag: str, file: Path, repo_name: str | None) -> No
 @repo_option
 @click.option("-L", "--limit", type=click.IntRange(min=1, max=10000), default=30, show_default=True)
 @click.option("-O", "--order", type=click.Choice(["asc", "desc"]), default="desc")
-@click.option("--exclude-pre-releases", is_flag=True)
+@click.option("--exclude-pre-releases", is_flag=True, help="Skip prereleases before applying the limit.")
+@click.option("--exclude-drafts", is_flag=True, help="Skip drafts. GitCode v5 normally lists published releases only.")
 @json_option
 @jq_option
 @template_option
 @click.pass_context
-def release_list(ctx, repo_name, limit, order, exclude_pre_releases, fields, jq, template):
+def release_list(ctx, repo_name, limit, order, exclude_pre_releases, exclude_drafts, fields, jq, template):
     _check_fields(fields)
     with _service(ctx, repo_name) as (svc, base):
-        rows = [_project(r, base) for r in svc.list(limit, order, exclude_pre_releases)]
-    output_result(
-        rows, fields, jq, template, lambda data: [safe_echo(f"{r['tagName']}\t{r['name'] or ''}") for r in data]
-    )
+        include_assets = _needs_assets(fields, default=bool(jq or template))
+        rows = [
+            _project(r, base, include_assets=include_assets)
+            for r in svc.list(limit, order, exclude_pre_releases, exclude_drafts)
+        ]
+    output_result(rows, fields, jq, template, _print_list)
 
 
-@release_group.command("view", help="Show a release by tag; with no tag use GitCode's latest selector.")
+def _print_list(rows):
+    for row in rows:
+        state = (
+            "Draft" if row["isDraft"] else "Pre-release" if row["isPrerelease"] else "Latest" if row["isLatest"] else ""
+        )
+        safe_echo(f"{row['name'] or row['tagName']}\t{state}\t{row['tagName']}\t{row['publishedAt'] or ''}")
+
+
+@release_group.command(
+    "view",
+    help=(
+        "Show a release by tag, or GitCode's latest release if omitted. Unavailable JSON fields and "
+        "temporary URLs are null. Published time defaults to creation time for GitCode releases."
+    ),
+)
 @click.argument("tag", required=False)
 @repo_option
-@click.option("-w", "--web", is_flag=True)
+@click.option("-w", "--web", is_flag=True, help="Open the release page or repository releases list.")
 @json_option
 @jq_option
 @template_option
@@ -187,19 +279,31 @@ def release_view(ctx, tag, repo_name, web, fields, jq, template):
     if web and (fields or jq or template):
         raise click.UsageError("--web cannot be combined with output formatting")
     with _service(ctx, repo_name) as (svc, base):
-        row = _project(svc.get(tag), base)
+        row = _project(svc.get(tag), base, include_assets=_needs_assets(fields, default=not web))
     if web:
         if not row["url"]:
             safe_echo("No individual release page returned; opening the repository releases list.", err=True)
         open_in_browser(row["url"] or base + "/releases")
     else:
-        output_result(
-            row,
-            fields,
-            jq,
-            template,
-            lambda r: safe_echo(f"{r['name'] or r['tagName']}\n{r['body'] or ''}\n{r['url'] or ''}"),
-        )
+        output_result(row, fields, jq, template, _print_view)
+
+
+def _print_view(row):
+    for label, value in (
+        ("title", row["name"] or row["tagName"]),
+        ("tag", row["tagName"]),
+        ("draft", row["isDraft"]),
+        ("prerelease", row["isPrerelease"]),
+        ("author", (row["author"] or {}).get("login")),
+        ("created", row["createdAt"]),
+        ("published", row["publishedAt"]),
+        ("url", row["url"]),
+    ):
+        if value is not None:
+            safe_echo(f"{label}:\t{str(value).lower() if isinstance(value, bool) else value}")
+    for asset in row["assets"] or []:
+        safe_echo(f"asset:\t{asset['name']}")
+    safe_echo("---\n" + (row["body"] or ""))
 
 
 def _changes(title, notes, notes_file, prerelease, latest) -> dict:
@@ -263,11 +367,29 @@ def _upload_all(svc, release, paths, clobber=False):
         safe_echo(f"Uploaded {item.name}", err=True)
 
 
+def _files(files):
+    paths = []
+    for value in files:
+        matches = sorted(glob(value)) if has_magic(value) and not Path(value).exists() else [value]
+        if not matches:
+            raise click.UsageError("No files matched the upload pattern.")
+        for name in matches:
+            if "#" in name and not Path(name).exists():
+                raise click.UsageError("GitCode does not support #display-label uploads.")
+            paths.append(Path(name))
+    return tuple(paths)
+
+
 @release_group.command(
-    "create", help="Publish a release. GitCode can create a missing tag; use --verify-tag to require an existing tag."
+    "create",
+    help=(
+        "Publish immediately, then upload optional files or glob matches (POSIX, no display labels). "
+        "A missing tag uses --target or the default branch. Generated notes use GitCode commit subjects "
+        "since the most recent release, or all commits for a first release. The title defaults to the tag."
+    ),
 )
 @click.argument("tag")
-@click.argument("files", nargs=-1, type=click.Path(exists=True, dir_okay=False, readable=True, path_type=Path))
+@click.argument("files", nargs=-1)
 @repo_option
 @title_option
 @notes_option
@@ -275,17 +397,61 @@ def _upload_all(svc, release, paths, clobber=False):
 @pre_option
 @latest_option
 @click.option("--target", help="Branch or commit for a missing tag.")
-@click.option("--verify-tag", is_flag=True)
+@verify_option
+@discussion_option
+@click.option("-d", "--draft", is_flag=True, help="Unavailable: GitCode publishes immediately.")
+@click.option("--generate-notes", is_flag=True, help="Append commit summaries after any supplied notes.")
+@click.option("--notes-start-tag", help="Start generated notes after this remote tag.")
+@click.option("--notes-from-tag", is_flag=True, help="Use the remote tag annotation or its commit message.")
+@click.option(
+    "--fail-on-no-commits", is_flag=True, help="Require changes since the last release, except for the first."
+)
 @click.pass_context
-def release_create(ctx, tag, files, repo_name, title, notes, notes_file, prerelease, latest, target, verify_tag):
+def release_create(
+    ctx,
+    tag,
+    files,
+    repo_name,
+    title,
+    notes,
+    notes_file,
+    prerelease,
+    latest,
+    target,
+    verify_tag,
+    discussion_category,
+    draft,
+    generate_notes,
+    notes_start_tag,
+    notes_from_tag,
+    fail_on_no_commits,
+):
+    if draft:
+        raise unsupported("RELEASE_DRAFT")
+    if discussion_category is not None:
+        raise unsupported("RELEASE_DISCUSSION")
+    if notes_start_tag is not None and not generate_notes:
+        raise click.UsageError("--notes-start-tag requires --generate-notes.")
+    if notes_from_tag and (generate_notes or notes is not None or notes_file is not None):
+        raise click.UsageError("--notes-from-tag cannot be combined with another notes source.")
+    if target is not None:
+        tag_segment(target)
     data = _changes(title, notes, notes_file, prerelease, latest)
     data.setdefault("name", tag)
     data.setdefault("body", "")
     if target:
         data["target_commitish"] = target
-    with local.uploads(files) as paths, _service(ctx, repo_name) as (svc, base):
-        if verify_tag:
-            svc.require_tag(tag)
+    with local.uploads(_files(files)) as paths, _service(ctx, repo_name) as (svc, base):
+        prepare_release(
+            svc,
+            tag,
+            data,
+            verify_tag=verify_tag,
+            from_tag=notes_from_tag,
+            generate=generate_notes,
+            start=notes_start_tag,
+            fail_empty=fail_on_no_commits,
+        )
         record = svc.create(tag, data)
         safe_echo(_web(base, record) or "Published release " + record["tag_name"])
         if paths:
@@ -301,12 +467,39 @@ def release_create(ctx, tag, files, repo_name, title, notes, notes_file, prerele
 @file_option
 @pre_option
 @latest_option
+@verify_option
+@discussion_option
+@click.option("--draft", is_flag=True, help="Unavailable: GitCode has no draft releases.")
+@click.option("--tag", "new_tag", help="Only the unchanged release tag is accepted.")
+@click.option("--target", help="Unavailable: GitCode cannot change a published tag target.")
 @click.pass_context
-def release_edit(ctx, tag, repo_name, title, notes, notes_file, prerelease, latest):
+def release_edit(
+    ctx,
+    tag,
+    repo_name,
+    title,
+    notes,
+    notes_file,
+    prerelease,
+    latest,
+    verify_tag,
+    discussion_category,
+    draft,
+    new_tag,
+    target,
+):
+    if draft:
+        raise unsupported("RELEASE_DRAFT")
+    if discussion_category is not None:
+        raise unsupported("RELEASE_DISCUSSION")
+    if (new_tag is not None and new_tag != tag) or target is not None:
+        raise unsupported("RELEASE_RETAG")
     changes = _changes(title, notes, notes_file, prerelease, latest)
     if not changes:
         raise click.UsageError("Specify a title, notes or release status to edit.")
     with _service(ctx, repo_name) as (svc, base):
+        if verify_tag:
+            svc.require_tag(tag)
         existing = svc.get(tag)
         for key in ("name", "body"):
             if key not in changes:
@@ -317,18 +510,16 @@ def release_edit(ctx, tag, repo_name, title, notes, notes_file, prerelease, late
         safe_echo(_web(base, updated) or "Updated release " + updated["tag_name"])
 
 
-@release_group.command("upload", help="Upload files to an existing release (POSIX).")
+@release_group.command("upload", help="Upload files or glob matches to a release (POSIX, no display labels).")
 @click.argument("tag")
-@click.argument(
-    "files", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False, readable=True, path_type=Path)
-)
+@click.argument("files", nargs=-1, required=True)
 @repo_option
 @click.option(
     "--clobber", is_flag=True, help="Delete existing assets before uploading; a failure may lose the old file."
 )
 @click.pass_context
 def release_upload(ctx, tag, files, repo_name, clobber):
-    with local.uploads(files) as paths, _service(ctx, repo_name) as (svc, _):
+    with local.uploads(_files(files)) as paths, _service(ctx, repo_name) as (svc, _):
         _upload_all(svc, svc.get(tag), paths, clobber)
 
 
@@ -343,7 +534,7 @@ def release_delete_asset(ctx, tag, asset_name, repo_name, yes):
         item = binary.asset_map(svc.get(tag)).get(binary.safe_name(asset_name))
         ident = _attachment_id(item)
         if not yes:
-            click.confirm(f"Delete {asset_name} from release {tag}?", abort=True)
+            confirm(f"Delete {asset_name} from release {tag}?", abort=True)
         _remove(svc, tag, asset_name, ident)
 
 
@@ -397,10 +588,15 @@ def _download_files(rows, directory, output, clobber, skip_existing, *, secret: 
 @click.option("-A", "--archive", type=click.Choice(["zip", "tar.gz"]))
 @click.option("-D", "--dir", "directory", type=click.Path(file_okay=False, path_type=Path), default=".")
 @click.option("-O", "--output", help="Write a single asset to this file, or '-' for stdout.")
-@click.option("--clobber", is_flag=True)
-@click.option("--skip-existing", is_flag=True)
+@click.option("--clobber", is_flag=True, help="Overwrite existing files.")
+@click.option("--skip-existing", is_flag=True, help="Skip existing files.")
+@click.option("--allow-escape-sequences", is_flag=True, help="Preserve raw bytes on redirected stdout only.")
 @click.pass_context
-def release_download(ctx, tag, repo_name, pattern, archive, directory, output, clobber, skip_existing):
+def release_download(
+    ctx, tag, repo_name, pattern, archive, directory, output, clobber, skip_existing, allow_escape_sequences
+):
+    if allow_escape_sequences and output != "-":
+        raise click.UsageError("--allow-escape-sequences requires redirected --output -.")
     if not tag and not (pattern or archive):
         raise click.UsageError("Latest release requires --pattern or --archive.")
     if (pattern and archive) or (clobber and skip_existing) or (output and directory != Path(".")):
@@ -438,12 +634,21 @@ set_gc_help(
     gc_command_sections=[
         ("GENERAL COMMANDS", ["create", "list"]),
         ("TARGETED COMMANDS", ["check-digest", "delete-asset", "download", "edit", "upload", "view"]),
+        ("UNAVAILABLE ON GITCODE", ["delete", "verify", "verify-asset"]),
     ],
     gc_examples=[
         "gc release view -R owner/repo",
         "gc release download v1.2.3 -p '*.whl'",
     ],
 )
-set_gc_help(release_create, gc_aliases=["new"])
+set_gc_help(
+    release_create,
+    gc_aliases=["new"],
+    gc_examples=[
+        "gc release create v2 --generate-notes --notes-start-tag v1 --fail-on-no-commits",
+        "gc release create v2 --verify-tag --notes-from-tag 'dist/*.whl'",
+    ],
+)
 set_gc_help(release_list, gc_json_fields=FIELDS, gc_aliases=["ls"])
 set_gc_help(release_view, gc_json_fields=FIELDS)
+set_gc_help(release_verify_asset, gc_usage="gc release verify-asset [TAG] FILE_PATH [flags]")

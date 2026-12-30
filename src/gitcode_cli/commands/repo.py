@@ -1,58 +1,57 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
-from typing import Any
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import click
 
+from .. import repo_git
 from ..adapters import RepoAdapter
 from ..adapters.capabilities import unsupported
 from ..errors import RepoResolutionError
-from ..formatters import format_repo_detail, format_repo_list, output_result, repo_visibility
+from ..formatters import format_repo_detail, format_repo_list, output_result
 from ..helptext import GCSectionCommand, GCSectionGroup, set_gc_help
-from ..json_projection import repo_is_archived, repo_name_with_owner
-from ..repo import parse_remote_url_with_host, parse_repo_with_host, validate_gitcode_repo
+from ..repo import is_single_ref, parse_remote_url_with_host, parse_repo_with_host, validate_gitcode_repo
 from ..repo_clone_upstream import named_clone
 from ..repo_default import configured_target, set_default, unset_default, view_default
-from ..repo_read import origin_target
+from ..repo_json import REPOSITORY_FIELDS, project_repository
+from ..repo_read import bounded_json, origin_target, validate_path, validate_target
 from ..repo_read_dir import DEFAULT_FIELDS as READ_DIR_DEFAULT_FIELDS
 from ..repo_read_dir import JSON_FIELDS as READ_DIR_JSON_FIELDS
 from ..repo_read_dir import MAX_PAGE, encode_page, fetch_page, fetch_verified_tree
 from ..repo_read_file import JSON_FIELDS as READ_FILE_JSON_FIELDS
 from ..repo_read_file import METADATA_FIELDS, encode_file, fetch_file, write_file, write_stdout
 from ..repo_sync_status import read_sync_status
-from ..services import RepoService
-from ..utils import open_in_browser, prompt_if_missing, safe_echo
+from ..repo_templates import gitignore_group, license_group
+from ..services import RepoService, UserService
+from ..utils import confirm, open_in_browser, prompt_if_missing, safe_echo
 
-REPO_VIEW_JSON_FIELDS = [
-    "id",
-    "name",
-    "nameWithOwner",
-    "description",
-    "isPrivate",
-    "visibility",
-    "defaultBranch",
-    "homepage",
-    "isFork",
-    "isArchived",
-    "stargazers",
-    "stargazerCount",
-    "forks",
-    "openIssues",
-    "license",
-    "owner",
-    "url",
-    "createdAt",
-    "updatedAt",
-    "pushedAt",
-]
+REPO_VIEW_JSON_FIELDS = [*REPOSITORY_FIELDS, "stargazerCount"]
+REPO_LIST_JSON_FIELDS = REPOSITORY_FIELDS
+_JSON_HELP = (
+    "\n\nJSON uses the returned repository data only. Missing or conflicting evidence is null.\n"
+    "Use --json to select fields before --jq or --template.\n"
+    "viewerPermission maps GitCode admin/push/pull to ADMIN/WRITE/READ; viewerSubscription reflects watched.\n"
+    "watchers.totalCount is the watcher count. openIssues counts open issues only."
+)
 
-REPO_LIST_JSON_FIELDS = [
-    field for field in REPO_VIEW_JSON_FIELDS if field not in {"createdAt", "pushedAt", "stargazerCount"}
-]
+
+def _topics(values: tuple[str, ...]) -> tuple[str, ...]:
+    names = tuple(s.strip().lower() for value in values for s in value.split(","))
+    if any(not name or not name.isprintable() for name in names):
+        raise click.UsageError("Specify nonempty project labels.")
+    return names
+
+
+def _login(app) -> str:
+    user = UserService(app.client()).current()
+    login = user.get("login") if isinstance(user, dict) else None
+    if not isinstance(login, str) or not login:
+        raise click.ClickException("Unable to identify the authenticated GitCode account.")
+    return validate_gitcode_repo(None, login, "repo")[0]
 
 
 def _is_gitcode_host(host: str) -> bool:
@@ -105,50 +104,8 @@ def _origin_repository_arg() -> str:
 
 def _resolve_repo_target(app, repo_name: str | None, repository: str | None) -> tuple[str, str]:
     # Do not use resolve_repo here: it discards hosts before they can be checked.
-    return _parse_repository_arg(repository or repo_name or app.repo or _origin_repository_arg())
-
-
-def _normalize_repo_owner(item: dict) -> Any:
-    owner = item.get("owner") or item.get("namespace")
-    if not isinstance(owner, dict):
-        return owner
-    login = owner.get("login") or owner.get("username") or owner.get("path") or owner.get("name")
-    return {
-        "id": owner.get("id"),
-        "is_bot": bool(owner.get("is_bot", False)),
-        "login": login,
-        "name": owner.get("name") or login,
-    }
-
-
-def _normalize_repo_fields(item: dict, *, from_list: bool = False) -> dict:
-    name = item.get("name")
-    name_with_owner = repo_name_with_owner(item)
-    return {
-        "id": item.get("id"),
-        "name": name,
-        "nameWithOwner": name_with_owner,
-        "description": item.get("description"),
-        "isPrivate": bool(item.get("private")),
-        "visibility": repo_visibility(item).upper(),
-        "defaultBranch": item.get("default_branch"),
-        "homepage": item.get("homepage"),
-        "isFork": bool(item.get("fork")),
-        "isArchived": repo_is_archived(item, from_list=from_list),
-        "stargazers": item.get("stargazers_count"),
-        "forks": item.get("forks_count"),
-        "openIssues": item.get("open_issues_count"),
-        "license": item.get("license"),
-        "owner": _normalize_repo_owner(item),
-        "url": item.get("html_url") or item.get("web_url"),
-        "createdAt": item.get("created_at"),
-        "updatedAt": item.get("updated_at"),
-        "pushedAt": item.get("pushed_at"),
-    }
-
-
-def _normalize_repo_list(items: list[dict]) -> list[dict]:
-    return [_normalize_repo_fields(item, from_list=True) for item in items]
+    target = _explicit_read_target(repository, repo_name, app.repo)
+    return _parse_repository_arg(target or _origin_repository_arg())
 
 
 def _echo_repo_list(items: list[dict]) -> None:
@@ -168,10 +125,18 @@ def _explicit_read_target(*values: str | None) -> str | None:
     return next((value for value in values if value is not None), None)
 
 
-def _check_bare_json(json_fields: str | None, fields: list[str]) -> None:
+def _check_repo_output(json_fields: str | None, jq: str | None, template: str | None, fields: list[str]) -> None:
     if json_fields == "":
         safe_echo("Available fields: " + ", ".join(fields))
         raise click.exceptions.Exit(1)
+    if json_fields is not None:
+        for field in json_fields.split(","):
+            if field.strip().split(".", 1)[0] not in fields:
+                raise click.UsageError(f"Unknown repository JSON field: {field.strip()!r}. See --help.")
+    if jq is not None and template is not None:
+        raise click.UsageError("Use only one of --jq or --template.")
+    if jq == "" or template == "":
+        raise click.UsageError("Use a nonempty --jq expression or --template.")
 
 
 def _git_clone(url: str, *extra_args: str) -> None:
@@ -273,6 +238,7 @@ def repo_set_default(ctx: click.Context, repository: str | None, view: bool, uns
 
 
 @repo_group.command("view")
+@click.option("-b", "--branch", help="Select a branch for the README or web page.")
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
 @click.argument("repository", required=False)
 @click.option("-w", "--web", is_flag=True, help="Open the repository in the web browser.")
@@ -289,6 +255,7 @@ def repo_set_default(ctx: click.Context, repository: str | None, view: bool, uns
 @click.pass_context
 def repo_view(
     ctx: click.Context,
+    branch: str | None,
     repo_name: str | None,
     repository: str | None,
     web: bool,
@@ -297,28 +264,31 @@ def repo_view(
     template: str | None,
 ) -> None:
     app = ctx.obj["app"]
-    _check_bare_json(json_fields, getattr(repo_view, "gc_json_fields", []))
+    _check_repo_output(json_fields, jq_query, template, REPO_VIEW_JSON_FIELDS)
+    if branch is not None and not is_single_ref(branch):
+        raise click.UsageError("Specify one literal branch.")
     explicit = _explicit_read_target(repository, repo_name, app.repo)
     if explicit is not None:
         owner, repo = _parse_repository_arg(explicit)
     else:
         owner, repo = configured_target() or _parse_repository_arg(_origin_repository_arg())
     if web:
-        open_in_browser(f"https://gitcode.com/{owner}/{repo}")
+        suffix = "/tree/" + quote(branch, safe="/") if branch else ""
+        open_in_browser(f"https://gitcode.com/{owner}/{repo}{suffix}")
         return
     service = RepoService(app.client())
     adapter = RepoAdapter(service)
     item = adapter.view(owner, repo)
-    output_item = item
-    if item and (json_fields or jq_query or template):
-        output_item = _normalize_repo_fields(item)
-        if json_fields and "stargazerCount" in map(str.strip, json_fields.split(",")):
-            count = item.get("stargazers_count")
-            output_item["stargazerCount"] = count if type(count) is int and count >= 0 else None
+    if not isinstance(item, dict):
+        raise click.ClickException("Invalid GitCode repository response.")
+    output_item = project_repository(item) if json_fields or jq_query or template else item
+    if json_fields and "stargazerCount" in map(str.strip, json_fields.split(",")):
+        count = item.get("stargazers_count")
+        output_item["stargazerCount"] = count if type(count) is int and count >= 0 else None
 
     def default_formatter(data: dict) -> None:
         safe_echo(format_repo_detail(data))
-        readme = adapter.get_readme(owner, repo, item if isinstance(item, dict) else None)
+        readme = adapter.get_readme(owner, repo, item if isinstance(item, dict) else None, branch=branch)
         if readme:
             safe_echo("")
             safe_echo("README:")
@@ -353,12 +323,28 @@ def _read_fields(options: tuple[str, ...], allowed: tuple[str, ...]) -> tuple[st
     return fields
 
 
+def _read_format(fields: tuple[str, ...] | None, jq: str | None, template: str | None) -> None:
+    if (jq is not None or template is not None) and (
+        not fields or not (jq or template) or (jq is not None and template is not None)
+    ):
+        raise click.UsageError("Use one of --jq or --template with --json.")
+
+
+def _emit_read(data: bytes, fields: tuple[str, ...] | None, jq: str | None, template: str | None) -> None:
+    if fields and (jq or template):
+        output_result(json.loads(data), ",".join(fields), jq, template, default_formatter=safe_echo)
+    else:
+        click.open_file("-", "wb").write(data)
+
+
 @repo_group.command("read-dir", short_help="List a GitCode directory")
 @click.argument("path", required=False)
 @click.option(
     "-R", "--repo", "repo_name", help="Select [HOST/]OWNER/REPO instead of the configured default or Git origin."
 )
-@click.option("--ref", required=True, help="A literal branch, commit or tree SHA. Pin a SHA when paging.")
+@click.option("--ref", help="Branch, commit or tree SHA (default: default branch). Pin a SHA when paging.")
+@click.option("-q", "--jq", help="Filter verified --json output with jq.")
+@click.option("-t", "--template", help="Format verified --json output.")
 @click.option("--all", "read_all", is_flag=True, help="Read a complete tree by its tree SHA; omit PATH and --page.")
 @click.option("--page", type=click.IntRange(1, MAX_PAGE), default=1, show_default=True, help="Page number to read.")
 @click.option("--per-page", type=click.IntRange(1, 100), default=20, show_default=True, help="Entries per page.")
@@ -376,7 +362,9 @@ def repo_read_dir(
     ctx: click.Context,
     path: str | None,
     repo_name: str | None,
-    ref: str,
+    ref: str | None,
+    jq: str | None,
+    template: str | None,
     read_all: bool,
     page: int,
     per_page: int,
@@ -384,13 +372,24 @@ def repo_read_dir(
 ) -> None:
     """Read immediate directory entries without cloning. Omit PATH for the root of the specified ref."""
     fields = _read_fields(json_options, READ_DIR_JSON_FIELDS)
-    if read_all and (path is not None or ctx.get_parameter_source("page") is not click.core.ParameterSource.DEFAULT):
+    _read_format(fields, jq, template)
+    if read_all and (
+        ref is None or path is not None or ctx.get_parameter_source("page") is not click.core.ParameterSource.DEFAULT
+    ):
         raise click.UsageError("--all takes a tree SHA via --ref. Omit PATH and --page.")
     owner, name = _read_target(ctx, repo_name)
     token = ctx.obj["app"].token
+    if ref is None:
+        validate_target(owner, name, None)
+        if path is not None:
+            validate_path(path)
+        detail = bounded_json("Tree", f"/repos/{owner}/{name}", {}, token, (owner, name))
+        ref = detail.get("default_branch") if isinstance(detail, dict) else None
+        if not isinstance(ref, str) or not is_single_ref(ref):
+            raise click.ClickException("Cannot identify the default branch; specify --ref.")
     if read_all:
         entries = fetch_verified_tree(owner, name, ref, per_page, token)
-        click.open_file("-", "wb").write(encode_page(entries, fields, token))
+        _emit_read(encode_page(entries, fields, token), fields, jq, template)
         return
     entries = fetch_page(owner, name, path, ref, page, per_page, token)
     if not entries:
@@ -398,7 +397,7 @@ def repo_read_dir(
         if page == 1 and path is not None:
             raise click.ClickException(message + " Inspect its parent at the same commit to check the path.")
         safe_echo(message, err=True)
-    click.open_file("-", "wb").write(encode_page(entries, fields, token))
+    _emit_read(encode_page(entries, fields, token), fields, jq, template)
     if len(entries) == per_page and page == MAX_PAGE:
         safe_echo("Full page at the maximum page number; remaining entries are unknown.", err=True)
     elif len(entries) == per_page:
@@ -409,6 +408,9 @@ set_gc_help(repo_read_dir, gc_json_fields=READ_DIR_JSON_FIELDS)
 
 
 @repo_group.command("read-file", short_help="Read a file from a GitCode repository")
+@click.option("-q", "--jq", help="Filter verified --json output with jq.")
+@click.option("-t", "--template", help="Format verified --json output.")
+@click.option("--allow-escape-sequences", is_flag=True, help="Write raw bytes to stdout, including terminal controls.")
 @click.argument("path")
 @click.option(
     "-R", "--repo", "repo_name", help="Select [HOST/]OWNER/REPO instead of the configured default or Git origin."
@@ -432,6 +434,9 @@ set_gc_help(repo_read_dir, gc_json_fields=READ_DIR_JSON_FIELDS)
 @click.pass_context
 def repo_read_file(
     ctx: click.Context,
+    jq: str | None,
+    template: str | None,
+    allow_escape_sequences: bool,
     path: str,
     repo_name: str | None,
     ref: str | None,
@@ -441,6 +446,7 @@ def repo_read_file(
 ) -> None:
     """Read one file (up to 1 MiB) without cloning. Default stdout accepts safe UTF-8 text only."""
     fields = _read_fields(json_options, READ_FILE_JSON_FIELDS)
+    _read_format(fields, jq, template)
     if fields is not None and output is not None:
         raise click.UsageError("Specify only one of --json and --output.")
     # Path() normalizes a trailing slash or /. away. Do not turn an explicit
@@ -451,7 +457,9 @@ def repo_read_file(
     token = ctx.obj["app"].token
     content = fetch_file(owner, name, path, ref, token)
     if fields is not None:
-        click.open_file("-", "wb").write(encode_file(path, content, fields, token))
+        _emit_read(encode_file(path, content, fields, token), fields, jq, template)
+    elif output is None and allow_escape_sequences:
+        click.open_file("-", "wb").write(content)
     elif output is None:
         write_stdout(content)
     else:
@@ -462,6 +470,7 @@ set_gc_help(repo_read_file, gc_json_fields=READ_FILE_JSON_FIELDS)
 
 
 @repo_group.command("list")
+@click.option("--topic", multiple=True, help="Require all specified GitCode project labels (repeat or comma-separate).")
 @click.argument("owner", required=False)
 @click.option("-L", "--limit", type=int, default=30, show_default=True, help="Maximum number of repositories to list.")
 @click.option(
@@ -487,6 +496,7 @@ set_gc_help(repo_read_file, gc_json_fields=READ_FILE_JSON_FIELDS)
 @click.pass_context
 def repo_list(
     ctx: click.Context,
+    topic: tuple[str, ...],
     owner: str | None,
     limit: int | None,
     visibility: str | None,
@@ -499,7 +509,7 @@ def repo_list(
     jq_query: str | None,
     template: str | None,
 ) -> None:
-    _check_bare_json(json_fields, getattr(repo_list, "gc_json_fields", []))
+    _check_repo_output(json_fields, jq_query, template, REPO_LIST_JSON_FIELDS)
     _require_valid_limit(limit)
     if fork_only and source:
         raise click.UsageError("specify only one of --fork or --source")
@@ -517,8 +527,9 @@ def repo_list(
         visibility=visibility,
         language=language,
         archived=archived if archived or no_archived else None,
+        topics=_topics(topic),
     )
-    output_items = _normalize_repo_list(items) if json_fields or jq_query or template else items
+    output_items = [project_repository(item) for item in items] if json_fields or jq_query or template else items
     output_result(
         output_items,
         json_fields,
@@ -545,14 +556,29 @@ def _resolve_created_owner(item: dict | None, target_owner: str | None) -> str |
     return owner
 
 
-@repo_group.command("create")
+@repo_group.command("create", context_settings={"help_option_names": ["--help"]})
 @click.argument("name", required=False)
+@click.option(
+    "-s",
+    "--source",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="Existing Git repository root; defaults NAME to its directory name.",
+)
+@click.option("-r", "--remote", help="Remote to add in --source (default: origin).")
+@click.option("--push", is_flag=True, help="Push the current branch from --source; mirror all refs for bare sources.")
+@click.option("-p", "--template", help="GitCode OWNER/REPO to use as the project template.")
+@click.option(
+    "--hash-algorithm",
+    type=click.Choice(["sha1"]),
+    expose_value=False,
+    help="Only the GitCode SHA-1 default is supported.",
+)
 @click.option("-d", "--description", help="Description of the repository.")
 @click.option("--public", "public_repo", is_flag=True, help="Make the new repository public.")
 @click.option("--private", "private_repo", is_flag=True, help="Make the new repository private (the default).")
 @click.option("--internal", is_flag=True, help="Unsupported: GitCode has no internal repositories.")
 @click.option("--add-readme", is_flag=True, help="Add a README file to the new repository.")
-@click.option("--homepage", help="Repository home page URL. The gh -h short flag is reserved for help in gc.")
+@click.option("-h", "--homepage", help="Repository home page URL.")
 @click.option("--disable-issues", is_flag=True, help="Disable issues in the new repository.")
 @click.option("--disable-wiki", is_flag=True, help="Disable wiki in the new repository.")
 @click.option("-g", "--gitignore", "gitignore_template", help="Specify a gitignore template for the repository.")
@@ -561,6 +587,10 @@ def _resolve_created_owner(item: dict | None, target_owner: str | None) -> str |
 @click.pass_context
 def repo_create(
     ctx: click.Context,
+    source: Path | None,
+    remote: str | None,
+    push: bool,
+    template: str | None,
     name: str | None,
     description: str | None,
     public_repo: bool,
@@ -579,11 +609,27 @@ def repo_create(
         raise unsupported("REPO_CREATE_INTERNAL")
     if public_repo and private_repo:
         raise click.UsageError("specify only one of --public or --private")
+    if source is None and (push or remote is not None):
+        raise click.UsageError("--push and --remote require --source.")
+    if source is not None and (clone or template is not None):
+        raise click.UsageError("--source cannot be combined with --clone or --template.")
+    if (source is not None or template is not None) and (add_readme or gitignore_template or license_template):
+        raise click.UsageError("Do not initialize files with --source or --template.")
+    if template is not None:
+        template = "/".join(_parse_repository_arg(template))
+    remote = "origin" if remote is None else remote
+    bare = False
+    if source is not None:
+        source = source.resolve()
+        bare = repo_git.prepare_source(source, remote, push)
+        name = name or source.name.removesuffix(".git")
     name = prompt_if_missing(name, "Repository name")
     target_owner: str | None = None
     repo_name = name
     if "/" in name:
         target_owner, repo_name = _parse_repository_arg(name)
+    validate_gitcode_repo(None, target_owner or "user", repo_name)
+    expected_owner = target_owner or (_login(app) if source is not None else None)
     private: bool = not public_repo
     service = RepoService(app.client())
     adapter = RepoAdapter(service)
@@ -598,7 +644,28 @@ def repo_create(
         has_wiki=False if disable_wiki else None,
         gitignore_template=gitignore_template,
         license_template=license_template,
+        project_template=template,
     )
+    if source is not None and expected_owner:
+        if not target_owner and (
+            not isinstance(item, dict)
+            or item.get("full_name") != f"{expected_owner}/{repo_name}"
+            or item.get("path", repo_name) != repo_name
+            or type(item.get("private")) not in (bool, int)
+            or item["private"] != private
+            or item.get("public", not private) != (not private)
+            or item.get("visibility", "private" if private else "public") != ("private" if private else "public")
+        ):
+            raise click.ClickException(
+                "Creation did not confirm owner, name and visibility. No remote or push attempted."
+            )
+        safe_echo(_repo_url(None, expected_owner, repo_name))
+        repo_git.attach_source(source, remote, repo_git.clone_url(expected_owner, repo_name), push, bare)
+        return
+    _created_output(item, target_owner, repo_name, clone)
+
+
+def _created_output(item: dict | None, target_owner: str | None, repo_name: str, clone: bool) -> None:
     if target_owner:
         # The adapter confirmed this exact identity. Do not substitute an
         # unrelated web or transport URL from the response.
@@ -616,12 +683,9 @@ def repo_create(
     else:
         safe_echo(f"Created repository {repo_name}")
     if clone:
-        clone_url = None
-        if item_dict:
-            clone_url = item_dict.get("http_url_to_repo") or item_dict.get("ssh_url_to_repo")
-        _git_clone(
-            str(clone_url) if clone_url else f"https://gitcode.com/{owner or ''}/{repo_name}".rstrip("/") + ".git"
-        )
+        if not owner or "/" in owner:
+            raise click.ClickException("Created repository owner unconfirmed; no clone attempted.")
+        _git_clone(repo_git.clone_url(owner, repo_name))
 
 
 class _RepoCloneCommand(GCSectionCommand):
@@ -666,6 +730,10 @@ def repo_clone(
             raise click.UsageError("Use direct gc with one explicit fork and no additional options.")
         named_clone(repository, directory, upstream_remote_name, ctx.obj["app"].token)
         return
+    app = ctx.obj["app"]
+    if "/" not in repository and ":" not in repository:
+        validate_gitcode_repo(None, "user", repository)
+        repository = f"{_login(app)}/{repository}"
     owner, repo = _parse_repository_arg(repository)
     # With ignore_unknown_options, click may stuff a passthrough flag into the
     # optional `directory` positional; prepending whatever landed there keeps
@@ -674,16 +742,20 @@ def repo_clone(
     # An additional "--" in the explicit mode belongs to Git. Keep the
     # historical passthrough behavior for invocations without the new flag.
     clone_args.extend(gitflags if no_upstream else (arg for arg in gitflags if arg != "--"))
-    _git_clone(f"https://gitcode.com/{owner}/{repo}.git", *clone_args)
+    _git_clone(repo_git.clone_url(owner, repo), *clone_args)
 
 
-@repo_group.command("fork", context_settings={"ignore_unknown_options": True})
+@repo_group.command("fork")
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
 @click.argument("repository", required=False)
 @click.argument("gitflags", nargs=-1, type=click.UNPROCESSED)
-@click.option("--clone", is_flag=True, help="Clone the fork.")
+@click.option("--clone/--no-clone", default=False, help="Clone the fork.")
 @click.option("--org", help="Create the fork in an organization.")
-@click.option("--fork-name", help="Unsupported: GitCode cannot rename a fork during creation.")
+@click.option("--fork-name", help="Specify the name and path of the new fork.")
+@click.option(
+    "--remote/--no-remote", default=None, help="Add the fork as a local remote. A matching origin becomes upstream."
+)
+@click.option("--remote-name", help="Add the fork under this remote name (default: origin).")
 @click.option("--default-branch-only", is_flag=True, help="Unsupported: GitCode forks copy every branch.")
 @click.pass_context
 def repo_fork(
@@ -694,36 +766,54 @@ def repo_fork(
     clone: bool,
     org: str | None,
     fork_name: str | None,
+    remote: bool | None,
+    remote_name: str | None,
     default_branch_only: bool,
 ) -> None:
-    if fork_name is not None:
-        raise unsupported("REPO_FORK_NAME")
     if default_branch_only:
         raise unsupported("REPO_FORK_DEFAULT_BRANCH_ONLY")
+    if remote is False and remote_name is not None:
+        raise click.UsageError("--remote-name cannot be combined with --remote=false.")
+    remote = bool(remote or remote_name is not None)
+    if remote and clone:
+        raise click.UsageError("Choose --remote or --clone.")
+    if gitflags and not clone:
+        raise click.UsageError("Git flags require --clone.")
     app = ctx.obj["app"]
     owner, repo = _resolve_repo_target(app, repo_name, repository)
+    remote_name = "origin" if remote_name is None else remote_name
+    rename = remote and repo_git.prepare_fork_remote(remote_name)
+    if rename and _parse_repository_arg(_origin_repository_arg()) != (owner, repo):
+        raise click.UsageError("Cannot rename an unrelated origin. Choose another --remote-name.")
     service = RepoService(app.client())
     adapter = RepoAdapter(service)
-    result = adapter.fork_repo(owner, repo, org=org)
+    result = adapter.fork_repo(owner, repo, org=org, name=fork_name)
     item = result.item if isinstance(result.item, dict) else None
     full_name = _fork_full_name(item, repo)
     safe_echo(f"✓ Created fork {full_name}")
-    if clone:
-        clone_url = None
-        if item and org is None:
-            clone_url = item.get("http_url_to_repo")
-        fork_owner, fork_name_part = full_name.rsplit("/", 1) if "/" in full_name else (owner, full_name)
-        _git_clone(
-            str(clone_url) if clone_url else f"https://gitcode.com/{fork_owner}/{fork_name_part}.git",
-            *(arg for arg in gitflags if arg != "--"),
-        )
+    if clone or remote:
+        if "/" not in full_name:
+            raise click.ClickException("Cannot verify fork destination. Check GitCode before retrying.")
+        fork_owner, fork_name_part = full_name.rsplit("/", 1)
+        url = repo_git.clone_url(fork_owner, fork_name_part)
+        if remote:
+            repo_git.attach_fork(remote_name, url, rename)
+        else:
+            _git_clone(url, *gitflags)
 
 
-@repo_group.command("edit")
+@repo_group.command("edit", context_settings={"help_option_names": ["--help"]})
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
 @click.argument("repository", required=False)
 @click.option("-d", "--description", help="New description of the repository.")
-@click.option("--homepage", help="New home page URL. The gh -h short flag is reserved for help in gc.")
+@click.option("-h", "--homepage", help="New home page URL.")
+@click.option("--accept-visibility-change-consequences", is_flag=True, help="Required with --visibility.")
+@click.option("--add-topic", multiple=True, help="Add GitCode project labels (repeat or comma-separate).")
+@click.option("--remove-topic", multiple=True, help="Remove GitCode project labels (repeat or comma-separate).")
+@click.option("--allow-forking/--disallow-forking", default=None, help="Allow forks of this repository.")
+@click.option("--enable-discussions/--disable-discussions", default=None, help="Toggle the discussion module.")
+@click.option("--delete-branch-on-merge/--keep-branch-on-merge", default=None, help="Delete merged source branches.")
+@click.option("--enable-squash-merge/--disable-squash-merge", default=None, help="Allow squash merges.")
 @click.option("--default-branch", help="New default branch name.")
 @click.option("--visibility", type=click.Choice(["public", "private"]), help="Change repository visibility.")
 @click.option(
@@ -736,6 +826,13 @@ def repo_fork(
 @click.pass_context
 def repo_edit(
     ctx: click.Context,
+    accept_visibility_change_consequences: bool,
+    add_topic: tuple[str, ...],
+    remove_topic: tuple[str, ...],
+    allow_forking: bool | None,
+    enable_discussions: bool | None,
+    delete_branch_on_merge: bool | None,
+    enable_squash_merge: bool | None,
     repo_name: str | None,
     repository: str | None,
     description: str | None,
@@ -745,6 +842,11 @@ def repo_edit(
     enable_issues: bool | None,
     enable_wiki: bool | None,
 ) -> None:
+    if visibility and not accept_visibility_change_consequences:
+        raise click.UsageError("--visibility requires --accept-visibility-change-consequences.")
+    additions, removals = _topics(add_topic), _topics(remove_topic)
+    if set(additions).intersection(removals):
+        raise click.UsageError("Cannot both add and remove a topic.")
     app = ctx.obj["app"]
     owner, repo = _resolve_repo_target(app, repo_name, repository)
     service = RepoService(app.client())
@@ -758,6 +860,12 @@ def repo_edit(
         private=None if visibility is None else visibility == "private",
         has_issues=enable_issues,
         has_wiki=enable_wiki,
+        has_discussion=enable_discussions,
+        allow_forking=allow_forking,
+        delete_branch=delete_branch_on_merge,
+        squash=enable_squash_merge,
+        add_topics=additions,
+        remove_topics=removals,
     )
     safe_echo(f"Edited repository {owner}/{repo}")
 
@@ -771,7 +879,8 @@ def repo_rename(ctx: click.Context, repo_name: str | None, new_name: str | None,
     app = ctx.obj["app"]
     owner, repo = _resolve_repo_target(app, repo_name, None)
     new_name = prompt_if_missing(new_name, "New repository name")
-    if not yes and not click.confirm(f"Rename {owner}/{repo} to {new_name}?", default=False):
+    validate_gitcode_repo(None, owner, new_name)
+    if not yes and not confirm(f"Rename {owner}/{repo} to {new_name}?", default=False):
         raise click.ClickException("Aborted.")
     service = RepoService(app.client())
     adapter = RepoAdapter(service)
@@ -789,12 +898,34 @@ def repo_delete(ctx: click.Context, repo_name: str | None, repository: str | Non
     app = ctx.obj["app"]
     owner, repo = _resolve_repo_target(app, repo_name, repository)
     target = f"{owner}/{repo}"
-    if not yes and not click.confirm(f"Delete repository {target}?", default=False):
+    if not yes and not confirm(f"Delete repository {target}?", default=False):
         raise click.ClickException("Aborted.")
     service = RepoService(app.client())
     adapter = RepoAdapter(service)
     adapter.delete_repo(owner, repo)
     safe_echo(f"Deleted repository {target}")
+
+
+def _archive_command(archived: bool) -> None:
+    action = "archive" if archived else "unarchive"
+
+    @repo_group.command(action, short_help=f"{action.capitalize()} an organization repository")
+    @click.argument("repository", required=False)
+    @click.option("-y", "--yes", is_flag=True, help="Skip confirmation.")
+    @click.pass_context
+    def change_archive(ctx: click.Context, repository: str | None, yes: bool) -> None:
+        """Change GitCode organization repository archive status and verify it. Defaults to origin."""
+        app = ctx.obj["app"]
+        owner, repo = _resolve_repo_target(app, None, repository)
+        validate_gitcode_repo(None, owner, repo)
+        if not yes and not confirm(f"{action.capitalize()} {owner}/{repo}?", default=False):
+            raise click.ClickException("Aborted.")
+        RepoAdapter(RepoService(app.client())).archive_repo(owner, repo, archived)
+        safe_echo(f"{action.capitalize()}d repository {owner}/{repo}")
+
+
+_archive_command(True)
+_archive_command(False)
 
 
 @repo_group.command("sync-status", short_help="Query GitCode fork synchronization status without syncing")
@@ -813,25 +944,47 @@ def repo_sync_status(ctx: click.Context, repository: str, branch: tuple[str, ...
 
 
 @repo_group.command("sync")
+@click.option("-s", "--source", help="Require this upstream parent; GitCode cannot sync from arbitrary repositories.")
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
 @click.argument("repository", required=False)
 @click.option("-b", "--branch", help="Sync only this branch (default: the upstream's default branch).")
 @click.pass_context
-def repo_sync(ctx: click.Context, repo_name: str | None, repository: str | None, branch: str | None) -> None:
+def repo_sync(
+    ctx: click.Context, repo_name: str | None, repository: str | None, branch: str | None, source: str | None
+) -> None:
     app = ctx.obj["app"]
     owner, repo = _resolve_repo_target(app, repo_name, repository)
     service = RepoService(app.client())
     adapter = RepoAdapter(service)
-    adapter.sync_repo(owner, repo, branch=branch)
+    adapter.sync_repo(owner, repo, branch=branch, source=_parse_repository_arg(source) if source is not None else None)
     safe_echo(f'✓ Synced the "{owner}/{repo}" repository from its upstream source')
 
+
+repo_group.add_command(repo_create, "new")
+repo_group.add_command(repo_list, "ls")
+repo_group.add_command(gitignore_group)
+repo_group.add_command(license_group)
 
 set_gc_help(
     repo_group,
     gc_usage="gc repo <command> [flags]",
     gc_command_sections=[
-        ("GENERAL COMMANDS", ["clone", "create", "fork", "list", "set-default"]),
-        ("TARGETED COMMANDS", ["delete", "edit", "read-dir", "read-file", "rename", "sync", "sync-status", "view"]),
+        ("GENERAL COMMANDS", ["clone", "create", "fork", "gitignore", "license", "list", "set-default"]),
+        (
+            "TARGETED COMMANDS",
+            [
+                "archive",
+                "delete",
+                "edit",
+                "read-dir",
+                "read-file",
+                "rename",
+                "sync",
+                "sync-status",
+                "unarchive",
+                "view",
+            ],
+        ),
     ],
     gc_examples=[
         "gc repo list",
@@ -849,18 +1002,19 @@ set_gc_help(
 repo_view.short_help = "View a repository"
 repo_view.help = (
     "View a repository. With no explicit target, use the configured gc default if set, otherwise the git origin remote."
-    " Use --json stargazerCount for the repository's star count (null when unavailable)."
+    " Use --json stargazerCount for the repository's star count (null when unavailable)." + _JSON_HELP
 )
 set_gc_help(
     repo_view,
     gc_usage="gc repo view [{<repository> | -R OWNER/REPO}] [flags]",
     gc_json_fields=REPO_VIEW_JSON_FIELDS,
+    gc_examples=["gc repo view owner/repo --json defaultBranchRef --jq .defaultBranchRef.name"],
 )
 repo_list.short_help = "List repositories for a user or organization"
 repo_list.help = (
     "Without OWNER, list repositories accessible to the authenticated user. With OWNER, list the user's public "
     "repositories or the organization's accessible repositories. Archive filters read list rows only. An invalid "
-    "page or an unverified filter match fails without printing a partial list."
+    "page or an unverified filter match fails without printing a partial list." + _JSON_HELP
 )
 set_gc_help(
     repo_list,
@@ -871,6 +1025,7 @@ set_gc_help(
         "gc repo list owner",
         "gc repo list --limit 10 --visibility private",
         "gc repo list owner --archived --json nameWithOwner,isArchived",
+        """gc repo list --json nameWithOwner,watchers --jq '.[] | [.nameWithOwner, .watchers.totalCount]'""",
     ],
 )
 repo_create.short_help = "Create a new repository"
@@ -884,10 +1039,14 @@ set_gc_help(
     gc_examples=[
         "gc repo create my-project --public --add-readme",
         'gc repo create my-org/my-project -d "Description"',
+        "gc repo create --source . --private --push",
     ],
 )
 repo_clone.short_help = "Clone a repository locally"
-repo_clone.help = "Clone a gitcode.com repository locally, passing extra flags to git clone after --."
+repo_clone.help = (
+    "Clone a GitCode repository. A bare name uses your authenticated account. Pass Git flags such as -u after --. "
+    "Only direct gc with --upstream-remote-name and an explicit OWNER/FORK registers a verified parent."
+)
 set_gc_help(
     repo_clone,
     gc_usage=(
@@ -897,13 +1056,20 @@ set_gc_help(
     gc_examples=["gc repo clone --no-upstream owner/project work -- --depth 1"],
 )
 repo_fork.short_help = "Create a fork of a repository"
-repo_fork.help = "Create a fork of a repository. With no argument, the repository is taken from the git origin remote."
+repo_fork.help = (
+    "Create a fork. Defaults to the Git origin. Local changes require --clone or --remote; "
+    "--remote-name implies --remote. Pass native clone flags after --."
+)
 set_gc_help(
     repo_fork,
     gc_usage="gc repo fork [{<repository> | -R OWNER/REPO}] [flags]",
 )
 repo_edit.short_help = "Edit repository settings"
-repo_edit.help = "Edit repository settings. With no argument, the repository is taken from the git origin remote."
+repo_edit.help = (
+    "Edit repository settings. Defaults to origin. Boolean options accept =false. "
+    "Settings use separate requests; earlier changes may persist if a later request fails. "
+    "Topic edits replace the project label list; avoid concurrent changes."
+)
 repo_rename.short_help = "Rename a repository"
 repo_rename.help = "Rename a repository, updating the local origin remote URL when it points at the old name."
 set_gc_help(

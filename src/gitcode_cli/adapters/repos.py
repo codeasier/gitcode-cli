@@ -122,6 +122,27 @@ def _drop_none(payload: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in payload.items() if v is not None}
 
 
+def repository_topics(item: dict) -> list[str] | None:
+    values = item.get("project_labels", item.get("tags", item.get("topics")))
+    if not isinstance(values, list):
+        return None
+    names = [v.get("name") if isinstance(v, dict) else v for v in values]
+    if any(not isinstance(v, str) or not v.strip() for v in names):
+        return None
+    return [str(name) for name in names]
+
+
+def parent_repository(item: dict) -> tuple[str, str]:
+    parent = item.get("parent")
+    nested = parent.get("full_name") if isinstance(parent, dict) else None
+    flat = item.get("parentfull_name")
+    name = nested or flat
+    if not isinstance(name, str) or name.count("/") != 1 or (nested and flat and flat != nested):
+        raise click.ClickException("Cannot verify the upstream repository; no upstream operation was attempted.")
+    owner, repo = name.split("/")
+    return validate_gitcode_repo(None, owner, repo)
+
+
 def _confirmed_fork_full_name(item: Any, organization: str, repo: str) -> str:
     """Use the same confirmed canonical destination for success and optional clone."""
     namespaces: list[str] = []
@@ -201,7 +222,9 @@ class RepoAdapter:
     def view(self, owner: str, repo: str) -> dict[str, Any] | None:
         return self.service.get(owner, repo)
 
-    def get_readme(self, owner: str, repo: str, item: dict[str, Any] | None = None) -> str | None:
+    def get_readme(
+        self, owner: str, repo: str, item: dict[str, Any] | None = None, *, branch: str | None = None
+    ) -> str | None:
         """Best-effort README fetch; returns None when it cannot be resolved."""
         path = "README.md"
         readme_url = item.get("readme_url") if isinstance(item, dict) else None
@@ -215,7 +238,7 @@ class RepoAdapter:
                 # URL decoding belongs here; FileService owns API path encoding.
                 path = unquote(match.group("path"))
         try:
-            data = self.service.contents(owner, repo, path)
+            data = self.service.contents(owner, repo, path, **({"ref": branch} if branch else {}))
         except (APIError, ValueError):
             return None
         if not isinstance(data, dict):
@@ -238,14 +261,24 @@ class RepoAdapter:
         visibility: str | None,
         language: str | None,
         archived: bool | None = None,
+        topics: tuple[str, ...] = (),
     ) -> list[dict[str, Any]]:
-        has_filters = fork or source or bool(visibility) or bool(language)
+        has_filters = fork or source or bool(visibility) or bool(language) or bool(topics)
+
+        def matches_topics(item: dict) -> bool:
+            if not topics:
+                return True
+            names = repository_topics(item)
+            if names is None:
+                raise click.ClickException("Cannot verify project labels from the repository list.")
+            return set(topics).issubset(name.lower() for name in names)
 
         def matches(item: dict[str, Any]) -> bool:
             return (
                 _matches_forkness(item, fork=fork, source=source)
                 and _matches_visibility(item, visibility)
                 and _matches_language(item, language)
+                and matches_topics(item)
             )
 
         if archived is not None:
@@ -257,7 +290,7 @@ class RepoAdapter:
             for item in _archive_rows(self._archive_fetcher(owner)):
                 if _matches_archive_filters(
                     item, archived, fork=fork, source=source, visibility=visibility, language=language
-                ):
+                ) and matches_topics(item):
                     found.append(item)
                     if len(found) == limit:
                         break
@@ -267,6 +300,8 @@ class RepoAdapter:
         items: list[dict[str, Any]] = []
         page = 1
         while True:
+            if page > _ARCHIVE_MAX_PAGES:
+                raise APIError("Repository list page safety limit reached; result would be incomplete.")
             page_items = _as_list(self._list_page(owner, page=page, per_page=per_page))
             if not page_items:
                 break
@@ -322,6 +357,7 @@ class RepoAdapter:
         has_wiki: bool | None = None,
         gitignore_template: str | None = None,
         license_template: str | None = None,
+        project_template: str | None = None,
     ) -> dict[str, Any] | None:
         payload: dict[str, Any] = {"name": name}
         if description is not None:
@@ -344,19 +380,34 @@ class RepoAdapter:
             payload["gitignore_template"] = gitignore_template
         if license_template is not None:
             payload["license_template"] = license_template
+        if project_template is not None:
+            payload["project_template"] = project_template
         if owner:
             item = self.service.create_org(owner, **payload)
             _confirm_org_creation(item, owner, name, private=private is not False)
             return item
         return self.service.create_personal(**payload)
 
-    def fork_repo(self, owner: str, repo: str, *, org: str | None = None) -> AdapterActionResult:
+    def fork_repo(
+        self, owner: str, repo: str, *, org: str | None = None, name: str | None = None
+    ) -> AdapterActionResult:
         organization = org.strip() if org is not None else None
         if organization == "":
             raise click.UsageError("--org must specify a nonempty organization path")
-        item = self.service.fork(owner, repo, organization=organization)
+        options = {}
+        if name is not None:
+            validate_gitcode_repo(None, owner, name)
+            options = {"name": name, "path": name}
+        item = self.service.fork(owner, repo, organization=organization, **options)
+        if name is not None and (
+            not isinstance(item, dict)
+            or not isinstance(item.get("full_name"), str)
+            or not item["full_name"].endswith("/" + name)
+            or item.get("path", name) != name
+        ):
+            raise click.ClickException("GitCode did not confirm the requested fork name. Check before retrying.")
         if organization is not None:
-            full_name = _confirmed_fork_full_name(item, organization, repo)
+            full_name = _confirmed_fork_full_name(item, organization, name or repo)
             assert isinstance(item, dict)
             item = {**item, "full_name": full_name}
         return AdapterActionResult(item=item, message="forked")
@@ -372,6 +423,12 @@ class RepoAdapter:
         private: bool | None = None,
         has_issues: bool | None = None,
         has_wiki: bool | None = None,
+        has_discussion: bool | None = None,
+        allow_forking: bool | None = None,
+        delete_branch: bool | None = None,
+        squash: bool | None = None,
+        add_topics: tuple[str, ...] = (),
+        remove_topics: tuple[str, ...] = (),
     ) -> dict[str, Any] | None:
         payload = _drop_none(
             {
@@ -379,13 +436,70 @@ class RepoAdapter:
                 "homepage": homepage,
                 "default_branch": default_branch,
                 "private": private,
-                "has_issues": has_issues,
-                "has_wiki": has_wiki,
             }
         )
-        if not payload:
+        modules = _drop_none({"has_issue": has_issues, "has_wiki": has_wiki, "has_discussion": has_discussion})
+        pulls = _drop_none(
+            {
+                "delete_source_branch_when_merged": delete_branch,
+                "disable_squash_merge": None if squash is None else not squash,
+            }
+        )
+        if payload or add_topics or remove_topics:
+            payload.update(self._edit_identity(owner, repo, add_topics, remove_topics))
+        if not (payload or modules or pulls or allow_forking is not None):
             raise click.UsageError("must specify at least one field to edit")
-        return self.service.update(owner, repo, **payload)
+        result = self.service.update(owner, repo, **payload) if payload else None
+        if modules:
+            response = self.service.set_modules(owner, repo, **modules)
+            if not isinstance(response, dict) or type(response.get("code")) is not int or response["code"] != 1:
+                raise click.ClickException("GitCode did not confirm module settings. Check for partial updates.")
+        if allow_forking is not None:
+            response = self.service.set_forking(owner, repo, allow_forking)
+            if not isinstance(response, dict) or _flag(response.get("disable_fork")) is not (not allow_forking):
+                raise click.ClickException("GitCode did not confirm fork settings. Check for partial updates.")
+        if pulls:
+            response = self.service.set_pull_settings(owner, repo, **pulls)
+            settings = response.get("merge_request_setting") if isinstance(response, dict) else None
+            if not isinstance(settings, dict) or any(
+                _flag(settings.get(key)) is not value for key, value in pulls.items()
+            ):
+                raise click.ClickException("GitCode did not confirm pull request settings. Check for partial updates.")
+        return result
+
+    def _edit_identity(
+        self, owner: str, repo: str, add_topics: tuple[str, ...], remove_topics: tuple[str, ...]
+    ) -> dict[str, Any]:
+        # PATCH requires the display name, which may differ from the path.
+        current = self.service.get(owner, repo)
+        if (
+            not isinstance(current, dict)
+            or current.get("full_name") != f"{owner}/{repo}"
+            or not isinstance(current.get("name"), str)
+            or not current["name"].strip()
+        ):
+            raise click.ClickException("Cannot verify the repository identity and preserve its display name.")
+        if not (add_topics or remove_topics):
+            return {"name": current["name"]}
+        labels = repository_topics(current)
+        if labels is None:
+            raise click.ClickException("Cannot safely preserve the repository project labels.")
+        tags = {label.lower(): label for label in labels if label.lower() not in remove_topics}
+        for label in add_topics:
+            tags.setdefault(label, label)
+        return {"name": current["name"], "tags": list(tags.values())}
+
+    def archive_repo(self, owner: str, repo: str, archived: bool) -> None:
+        response = self.service.archive(owner, repo, archived)
+        if not isinstance(response, dict) or type(response.get("code")) is not int or response["code"] != 1:
+            raise click.ClickException("GitCode did not acknowledge the archive change. Check before retrying.")
+        result = self.service.get(owner, repo)
+        if (
+            not isinstance(result, dict)
+            or result.get("full_name") != f"{owner}/{repo}"
+            or repo_is_archived(result, from_list=True) is not archived
+        ):
+            raise click.ClickException("GitCode did not confirm the archive state. Check before retrying.")
 
     def rename_repo(self, owner: str, repo: str, new_name: str) -> AdapterActionResult:
         item = self.service.update(owner, repo, name=new_name, path=new_name)
@@ -395,7 +509,9 @@ class RepoAdapter:
         self.service.delete(owner, repo)
         return AdapterActionResult(message="deleted")
 
-    def sync_repo(self, owner: str, repo: str, *, branch: str | None = None) -> AdapterActionResult:
+    def sync_repo(
+        self, owner: str, repo: str, *, branch: str | None = None, source: tuple[str, str] | None = None
+    ) -> AdapterActionResult:
         current = self.service.get(owner, repo)
         fork = current.get("fork") if isinstance(current, dict) else None
         # Official schema uses integer flags, while its concrete example uses bool.
@@ -406,17 +522,13 @@ class RepoAdapter:
             )
         if not fork:
             raise click.ClickException(f"Repository {owner}/{repo} is not a fork; no synchronization request was sent.")
+        assert isinstance(current, dict)
+        if source is not None and parent_repository(current) != source:
+            raise click.ClickException("GitCode can only sync from the confirmed upstream parent. No sync was sent.")
         if branch is None:
             # gh defaults to the upstream's default, not the destination's. GitCode
             # interprets an omitted branch as *all* branches, never send that.
-            parent = current.get("parent")
-            nested = parent.get("full_name") if isinstance(parent, dict) else None
-            flat = current.get("parentfull_name")
-            name = nested or flat
-            if not isinstance(name, str) or name.count("/") != 1 or (nested and flat and flat != nested):
-                raise click.ClickException("Cannot verify the upstream repository; specify --branch. No sync was sent.")
-            parent_owner, parent_repo = name.split("/")
-            validate_gitcode_repo(None, parent_owner, parent_repo)
+            parent_owner, parent_repo = parent_repository(current)
             upstream = self.service.get(parent_owner, parent_repo)
             branch = upstream.get("default_branch") if isinstance(upstream, dict) else None
         if not is_single_ref(branch):

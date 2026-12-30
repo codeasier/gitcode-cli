@@ -317,7 +317,7 @@ _RESOURCE_VALUE_OPTIONS = {
     "issue unpin": set(),
     "issue view": _FORMAT_OPTIONS,
     "pr audit": _FORMAT_OPTIONS | {"-s", "--state", "-L", "--limit", "--th1", "--th2", "--minutes-keyword"},
-    "pr checkout": {"-b", "--branch"},
+    "pr checkout": {"-b", "--branch", "--worktree"},
     "pr checks": _FORMAT_OPTIONS | {"-i", "--interval", "--scan-limit"},
     "pr close": _COMMENT_OPTIONS,
     "pr comment": _BODY_OPTIONS
@@ -508,6 +508,20 @@ def _command_parts(argv: Sequence[str]) -> tuple[str, Sequence[str], int]:
     start = index
     group = argv[index]
     index += 1
+    if group in {"pr", "issue", "discussion", "label", "workflow", "run", "ruleset"}:
+        selector_start = index
+        while index < len(argv):
+            option = argv[index]
+            if option in _REPO_OPTIONS:
+                index += 2
+            elif option.startswith(("--repo=", "-R")):
+                index += 1
+            else:
+                break
+        if index > selector_start and index < len(argv) and not argv[index].startswith("-"):
+            subcommand = _ALIASES.get(argv[index], argv[index])
+            return f"{group} {subcommand}", [*argv[selector_start:index], *argv[index + 1 :]], start
+        index = selector_start
     if group != "api" and index < len(argv) and argv[index] == "--":
         index += 1
     if group != "api" and index < len(argv) and not argv[index].startswith("-"):
@@ -607,9 +621,7 @@ def validate_gitcode_command(argv: Sequence[str]) -> None:
     }
     if command == "auth status":
         blocked["-t"] = "-t/--show-token"
-    for flag, value in _arguments(tail, _value_options(command)):
-        if command in {"repo create", "repo edit"} and flag == "-h" and value is not None:
-            raise ProxyError("Use --homepage to set a GitCode homepage or --help for help; refusing to fall back.")
+    for flag, _ in _arguments(tail, _value_options(command)):
         if flag in blocked:
             raise ProxyError(
                 f"The GitCode proxy does not support {blocked[flag]} for {entry.command}. "

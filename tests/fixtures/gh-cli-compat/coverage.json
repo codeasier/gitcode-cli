@@ -40,75 +40,26 @@
       "rename",
       "delete",
       "sync",
-      "set-default"
+      "set-default",
+      "archive",
+      "unarchive",
+      "gitignore",
+      "license"
     ],
     "release": [
       "create",
       "list",
+      "delete",
       "delete-asset",
       "download",
       "edit",
       "upload",
+      "verify",
+      "verify-asset",
       "view"
     ]
   },
   "exclude_flags": {
-    "release": {
-      "create": [
-        {
-          "name": "--discussion-category",
-          "reason": "Not supported by the GitCode release API."
-        },
-        {
-          "name": "--draft",
-          "reason": "Creating a GitCode release publishes it immediately."
-        },
-        {
-          "name": "--fail-on-no-commits",
-          "reason": "Not implemented."
-        },
-        {
-          "name": "--generate-notes",
-          "reason": "No verified GitCode generator."
-        },
-        {
-          "name": "--notes-from-tag",
-          "reason": "Automatic note extraction is not implemented."
-        },
-        {
-          "name": "--notes-start-tag",
-          "reason": "Generated notes are not implemented."
-        }
-      ],
-      "list": [
-        {
-          "name": "--exclude-drafts",
-          "reason": "No documented draft release state."
-        }
-      ],
-      "edit": [
-        {
-          "name": "--discussion-category",
-          "reason": "Not supported by the GitCode release API."
-        },
-        {
-          "name": "--draft",
-          "reason": "No documented draft release state."
-        },
-        {
-          "name": "--tag",
-          "reason": "GitCode cannot retag an existing release through this operation."
-        },
-        {
-          "name": "--target",
-          "reason": "GitCode cannot change the tag target through this operation."
-        },
-        {
-          "name": "--verify-tag",
-          "reason": "Edit already requires the existing tagged release."
-        }
-      ]
-    },
     "auth": {
       "login": [
         {
@@ -242,32 +193,8 @@
       ],
       "create": [
         {
-          "name": "-h",
-          "reason": "gc reserves -h for help; gc repo create exposes --homepage only"
-        },
-        {
           "name": "--include-all-branches",
-          "reason": "template repositories have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--push",
-          "reason": "local-repository push flows are not implemented by gc repo create"
-        },
-        {
-          "name": "-r",
-          "reason": "remote setup depends on --source, which is not implemented"
-        },
-        {
-          "name": "--remote",
-          "reason": "remote setup depends on --source, which is not implemented"
-        },
-        {
-          "name": "-s",
-          "reason": "local-repository source flows are not implemented by gc repo create"
-        },
-        {
-          "name": "--source",
-          "reason": "local-repository source flows are not implemented by gc repo create"
+          "reason": "GitCode project_template has no branch selector"
         },
         {
           "name": "-t",
@@ -276,40 +203,12 @@
         {
           "name": "--team",
           "reason": "team access grants have no GitCode v5 equivalent"
-        },
-        {
-          "name": "-p",
-          "reason": "template repositories have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--template",
-          "reason": "template repositories have no GitCode v5 equivalent"
         }
       ],
       "edit": [
         {
-          "name": "-h",
-          "reason": "gc reserves -h for help; gc repo edit exposes --homepage only"
-        },
-        {
-          "name": "--accept-visibility-change-consequences",
-          "reason": "GitHub-specific visibility gate has no GitCode equivalent"
-        },
-        {
-          "name": "--add-topic",
-          "reason": "GitCode v5 has no repository topics API"
-        },
-        {
-          "name": "--allow-forking",
-          "reason": "fork permission controls have no GitCode v5 equivalent"
-        },
-        {
           "name": "--allow-update-branch",
           "reason": "branch update controls have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--delete-branch-on-merge",
-          "reason": "merge behavior controls have no GitCode v5 equivalent"
         },
         {
           "name": "--enable-advanced-security",
@@ -318,10 +217,6 @@
         {
           "name": "--enable-auto-merge",
           "reason": "auto-merge controls have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--enable-discussions",
-          "reason": "discussions have no GitCode v5 equivalent"
         },
         {
           "name": "--enable-merge-commit",
@@ -344,14 +239,6 @@
           "reason": "secret scanning has no GitCode v5 equivalent"
         },
         {
-          "name": "--enable-squash-merge",
-          "reason": "merge method controls have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--remove-topic",
-          "reason": "GitCode v5 has no repository topics API"
-        },
-        {
           "name": "--squash-merge-commit-message",
           "reason": "merge method controls have no GitCode v5 equivalent"
         },
@@ -360,52 +247,10 @@
           "reason": "repository template toggles have no GitCode v5 equivalent"
         }
       ],
-      "fork": [
-        {
-          "name": "--remote",
-          "reason": "local remote rewiring is not implemented by gc repo fork"
-        },
-        {
-          "name": "--remote-name",
-          "reason": "local remote rewiring is not implemented by gc repo fork"
-        }
-      ],
-      "list": [
-        {
-          "name": "--topic",
-          "reason": "GitCode v5 has no repository topics API"
-        }
-      ],
       "sync": [
-        {
-          "name": "-b",
-          "reason": "GitCode fork sync has no branch selection"
-        },
-        {
-          "name": "--branch",
-          "reason": "GitCode fork sync has no branch selection"
-        },
         {
           "name": "--force",
           "reason": "GitCode fork sync has no force mode"
-        },
-        {
-          "name": "-s",
-          "reason": "GitCode fork sync always uses the upstream parent"
-        },
-        {
-          "name": "--source",
-          "reason": "GitCode fork sync always uses the upstream parent"
-        }
-      ],
-      "view": [
-        {
-          "name": "-b",
-          "reason": "per-branch README selection is not implemented by gc repo view"
-        },
-        {
-          "name": "--branch",
-          "reason": "per-branch README selection is not implemented by gc repo view"
         }
       ]
     }

@@ -4,6 +4,7 @@ import os
 import subprocess
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import MagicMock, call
 
 import click
 import httpx
@@ -265,3 +266,19 @@ def test_prompt_preference_preserves_explicit_inputs(run, monkeypatch):
         utils.prompt_if_missing(None, "title")
     with pytest.raises(click.ClickException, match="disabled"):
         utils.confirm("delete?", abort=True)
+
+
+def test_clone_uses_host_then_global_protocol_and_keeps_arguments(run, monkeypatch):
+    clone = MagicMock()
+    monkeypatch.setattr("gitcode_cli.commands.repo._git_clone", clone)
+    args = ("repo", "clone", "org/project", "dest", "--no-upstream", "--", "--depth", "1")
+    run(*args)
+    run("config", "set", "git_protocol", "ssh")
+    run(*args)
+    run("config", "set", "git_protocol", "https", "-hgitcode.com")
+    run(*args)
+    run("auth", "login", "--with-token", "-p", "ssh", stdin="synthetic-token")
+    run(*args)
+    https = call("https://gitcode.com/org/project.git", "dest", "--depth", "1")
+    ssh = call("git@gitcode.com:org/project.git", "dest", "--depth", "1")
+    assert clone.call_args_list == [https, ssh, https, ssh]

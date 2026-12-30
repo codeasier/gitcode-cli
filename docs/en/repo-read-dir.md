@@ -1,6 +1,6 @@
 # Read a repository directory
 
-List the immediate children of a path without cloning. Omit the path to list the root of a branch, commit or tree SHA. An explicit `--ref` is required: the CLI does not guess the default branch. To page through the same snapshot, use a commit or tree SHA, not a moving branch.
+List the immediate children of a path without cloning. Omit the path to list the root of a branch, commit or tree SHA. Without `--ref`, manual pagination first reads repository metadata for the default branch and fails if it cannot identify one. Pin a commit or tree SHA for consistent pagination. `--all` still requires an explicit tree SHA.
 
 ```sh
 gc repo read-dir --ref main -R team/project
@@ -13,7 +13,7 @@ By default, a valid read makes one [GitCode Tree GET](https://docs.gitcode.com/e
 - `--page` starts at 1; `--per-page` defaults to 20 (1–100). A full page suggests trying the next page with the **same page size and immutable ref**. It does not prove another entry exists. The final page can be empty when the total is an exact multiple.
 - An empty filtered first page does **not** prove a directory exists: the provider may return the same empty page for a file or missing path. The CLI exits nonzero. List the parent at the same commit and check its entry's type to distinguish these cases. On an empty later page, stdout has no lines in the default format (or `[]` in JSON mode), and stderr describes the ambiguity.
 - Without `--all`, the CLI never requests another page. Neither mode uses a Contents fallback or follows redirects. Error bodies are not printed. Oversized, truncated, compressed, inconsistent or unsafe responses fail without printing a partial page.
-- This is a direct `gc` command, not a [gh proxy mapping](https://cli.github.com/manual/gh_repo_read-dir). It does not implement the full gh field set, jq or templates.
+- This direct `gc` command supports a subset of [gh fields](https://cli.github.com/manual/gh_repo_read-dir). Use `--jq` or `--template` on verified `--json` output. The gh proxy does not route this command.
 
 ## Read a complete tree without cloning
 

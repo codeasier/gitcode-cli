@@ -36,7 +36,7 @@ from .commands.skill import skill_group
 from .commands.status import status_cmd
 from .config import get_token
 from .context import AppContext
-from .errors import GCError
+from .errors import AuthError, GCError
 from .helptext import GCSectionGroup, set_gc_help
 from .utils import safe_echo
 
@@ -97,6 +97,10 @@ def main(ctx: click.Context, repo_name: str | None, token: str | None) -> None:
     ctx.ensure_object(dict)
     try:
         resolved_token = token or get_token()
+    except AuthError:
+        if ctx.invoked_subcommand not in {"auth", "version", "completion", "compat", "config", "setup"}:
+            raise
+        resolved_token = None
     except GCError:
         resolved_token = token
     ctx.obj["app"] = AppContext(token=resolved_token or "", repo=repo_name)

@@ -143,6 +143,7 @@ def test_auth_config_roundtrip_is_isolated(run_gc, isolated_home):
     ("args", "message", "code"),
     [
         (["auth", "login", "--with-token"], "No token provided on stdin", 1),
+        (["auth", "login", "-w", "--with-token"], "Specify only one", 2),
         (["auth", "logout"], "Not logged in", 1),
         (["auth", "status", "--json", "invalid"], "Available JSON fields", 2),
         (["issue", "list", "-R", "invalid"], "Invalid repo format", 1),

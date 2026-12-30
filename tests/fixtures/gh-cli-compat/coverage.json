@@ -36,7 +36,13 @@
       "reopen",
       "diff",
       "checkout",
-      "status"
+      "status",
+      "edit",
+      "lock",
+      "unlock",
+      "ready",
+      "revert",
+      "update-branch"
     ],
     "repo": [
       "view",
@@ -91,72 +97,7 @@
       ]
     },
     "issue": {},
-    "pr": {
-      "status": [
-        {
-          "name": "--json",
-          "reason": "The direct repository-open view has no verified personal gh status groups."
-        },
-        {
-          "name": "--jq",
-          "reason": "The command does not provide gh-compatible JSON."
-        },
-        {
-          "name": "--template",
-          "reason": "The command does not provide gh-compatible JSON."
-        }
-      ],
-      "checkout": [
-        {
-          "name": "--recurse-submodules",
-          "reason": "submodule checkout behavior is outside the selected #86 placeholder set"
-        }
-      ],
-      "create": [
-        {
-          "name": "--no-maintainer-edit",
-          "reason": "maintainer edit controls are not implemented by GitCode-backed PR creation"
-        },
-        {
-          "name": "-p",
-          "reason": "project selection is not implemented by gc pr create"
-        },
-        {
-          "name": "--recover",
-          "reason": "draft recovery is not implemented by gc pr create"
-        },
-        {
-          "name": "-T",
-          "reason": "template selection is not implemented by gc pr create"
-        }
-      ],
-      "diff": [
-        {
-          "name": "--color",
-          "reason": "diff color rendering is outside the selected #86 placeholder set"
-        },
-        {
-          "name": "--web",
-          "reason": "opening PR diff in browser is outside the selected #86 placeholder set"
-        }
-      ],
-      "list": [
-        {
-          "name": "--app",
-          "reason": "application filtering is not implemented by gc pr list"
-        }
-      ],
-      "merge": [
-        {
-          "name": "--disable-auto",
-          "reason": "disabling an existing auto-merge request is not implemented by gc pr merge"
-        },
-        {
-          "name": "--match-head-commit",
-          "reason": "head commit pinning is not implemented by gc pr merge"
-        }
-      ]
-    },
+    "pr": {},
     "repo": {
       "clone": [
         {
@@ -251,10 +192,6 @@
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
           },
-          "co": {
-            "category": "deferred",
-            "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
-          },
           "agent-task": {
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
@@ -325,6 +262,11 @@
             "category": "extension",
             "reason": "Show help topics explicitly.",
             "value": "Show command help or a help topic"
+          },
+          "event": {
+            "category": "extension",
+            "reason": "Added in a newer gh release.",
+            "value": "Listen to platform events (preview)"
           }
         },
         "changed_commands": {
@@ -372,6 +314,11 @@
             "category": "platform",
             "reason": "GitCode organization dashboard API.",
             "value": "Work with platform organization dashboards"
+          },
+          "co": {
+            "category": "wording",
+            "reason": "Shares checkout help.",
+            "value": "Check out a pull request locally"
           }
         },
         "additional_flags": {
@@ -525,34 +472,6 @@
           "usage": "cli pr <command> [flags]",
           "aliases": []
         },
-        "missing_flags": {
-          "-R": {
-            "category": "semantics",
-            "reason": "gc accepts repository selection at the root or concrete subcommand, not on this intermediate group."
-          },
-          "--repo": {
-            "category": "semantics",
-            "reason": "gc accepts repository selection at the root or concrete subcommand, not on this intermediate group."
-          }
-        },
-        "missing_commands": {
-          "lock": {
-            "category": "deferred",
-            "reason": "This gh subcommand is not currently exposed by gc; this fixture records the gap without claiming platform support or implementing it."
-          },
-          "revert": {
-            "category": "deferred",
-            "reason": "This gh subcommand is not currently exposed by gc; this fixture records the gap without claiming platform support or implementing it."
-          },
-          "unlock": {
-            "category": "deferred",
-            "reason": "This gh subcommand is not currently exposed by gc; this fixture records the gap without claiming platform support or implementing it."
-          },
-          "update-branch": {
-            "category": "deferred",
-            "reason": "This gh subcommand is not currently exposed by gc; this fixture records the gap without claiming platform support or implementing it."
-          }
-        },
         "additional_commands": {
           "audit": {
             "category": "extension",
@@ -566,6 +485,26 @@
           }
         },
         "changed_commands": {
+          "lock": {
+            "category": "platform",
+            "reason": "No verified conversation lock API.",
+            "value": "Lock conversation on a pull request (unsupported)"
+          },
+          "unlock": {
+            "category": "platform",
+            "reason": "No verified conversation unlock API.",
+            "value": "Unlock conversation on a pull request (unsupported)"
+          },
+          "revert": {
+            "category": "semantics",
+            "reason": "Same-repository two-parent merges require an explicit SHA.",
+            "value": "Create a revert PR for a verified merge commit"
+          },
+          "update-branch": {
+            "category": "semantics",
+            "reason": "Same-repository, non-rewriting merges only.",
+            "value": "Merge the verified base into a PR branch"
+          },
           "checks": {
             "category": "semantics",
             "reason": "gc separates GitCode v5 merge gates from bounded, exact-head v8 workflow observations.",
@@ -593,7 +532,7 @@
           },
           "status": {
             "category": "semantics",
-            "reason": "Direct gc offers repository or personal scopes, not gh's grouped/current-branch status.",
+            "reason": "Default text remains repository scoped; grouped JSON uses bounded GitCode lists.",
             "value": "Show open pull requests by repository or personal scope"
           }
         }
@@ -605,25 +544,15 @@
             "cli pr new"
           ]
         },
-        "missing_flags": {
-          "-p": {
-            "category": "deferred",
-            "reason": "GitHub project association is not exposed by gc create."
-          },
-          "--project": {
-            "category": "deferred",
-            "reason": "GitHub project association is not exposed by gc create."
-          },
-          "--recover": {
-            "category": "deferred",
-            "reason": "Recovery of prior create input is not implemented by gc."
-          },
-          "--no-maintainer-edit": {
-            "category": "platform",
-            "reason": "The GitCode-backed create flow does not expose GitHub maintainer-edit controls."
-          }
-        },
         "additional_flags": {
+          "--attach": {
+            "category": "platform",
+            "reason": "gh 2.108.0 option; GitCode uploads append Markdown links.",
+            "value": {
+              "target": "--attach",
+              "takes_value": true
+            }
+          },
           "--json": {
             "category": "extension",
             "reason": "gc create additionally supports JSON output selection.",
@@ -672,28 +601,6 @@
         "gc_invariants": {
           "usage": "cli pr status [flags]",
           "aliases": []
-        },
-        "missing_flags": {
-          "--json": {
-            "category": "semantics",
-            "reason": "GitCode repository-open status does not implement gh's personal JSON groups."
-          },
-          "-q": {
-            "category": "semantics",
-            "reason": "The repository-open status view does not expose gh JSON for jq."
-          },
-          "--jq": {
-            "category": "semantics",
-            "reason": "The repository-open status view does not expose gh JSON for jq."
-          },
-          "-t": {
-            "category": "semantics",
-            "reason": "The repository-open status view does not expose gh JSON for templates."
-          },
-          "--template": {
-            "category": "semantics",
-            "reason": "The repository-open status view does not expose gh JSON for templates."
-          }
         }
       }
     }

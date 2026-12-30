@@ -142,6 +142,9 @@ class PullRequestService:
         """Read one comments page without the legacy method's eager pagination."""
         return self.client.get(f"/repos/{owner}/{repo}/pulls/{number}/comments", params=params)
 
+    def list_commits(self, owner: str, repo: str, number: int) -> Any | None:
+        return self._paginate(f"/repos/{owner}/{repo}/pulls/{number}/commits")
+
     def list_commits_page(self, owner: str, repo: str, number: int, **params: Any) -> Any | None:
         """Read one commits page; callers own pagination and result validation."""
         return self.client.get(f"/repos/{owner}/{repo}/pulls/{number}/commits", params=params)

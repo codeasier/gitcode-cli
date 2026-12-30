@@ -508,6 +508,8 @@ def _command_parts(argv: Sequence[str]) -> tuple[str, Sequence[str], int]:
     start = index
     group = argv[index]
     index += 1
+    if group == "co":
+        return "pr checkout", argv[index:], start
     if group in {"pr", "issue", "discussion", "label", "workflow", "run", "ruleset"}:
         selector_start = index
         while index < len(argv):

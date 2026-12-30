@@ -109,6 +109,12 @@ def test_one_explicit_account_queue_only_no_origin_or_me_lookup(invoke, monkeypa
     ]
 
 
+def test_scope_json_selects_only_verified_queue_fields(invoke):
+    result = invoke(["--scope", SCOPES[0], "--json", "number,repository"], [[row()], []])
+    assert result.exit_code == 0
+    assert json.loads(result.output) == [{"number": 7, "repository": "org/project"}]
+
+
 def test_unscoped_rows_still_ignore_unpublished_namespace_and_do_not_require_repo_id(invoke):
     repo = {"full_path": "org/project", "namespace": None}
     result = invoke(["--scope", SCOPES[0]], [[row(base={"repo": repo})], []])
@@ -196,7 +202,7 @@ def test_late_unknown_never_becomes_success_partial_or_empty(invoke, bad):
         (["--scope", "reviewer"], TOKEN),
         (["--scope", SCOPES[0], "-c"], TOKEN),
         (["--scope", SCOPES[0], "--page", "2"], TOKEN),
-        (["--scope", SCOPES[0], "--json", "number"], TOKEN),
+        (["--scope", SCOPES[0], "--json", "body"], TOKEN),
         (["--scope", SCOPES[0], "--token", "unexpected"], TOKEN),
         (["--scope", SCOPES[0], "-R", "org/" + TOKEN], TOKEN),
         (["--scope", SCOPES[0], "-R", "github.com/org/project"], TOKEN),

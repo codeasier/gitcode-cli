@@ -78,6 +78,57 @@ def checkout_repo(tmp_path, monkeypatch, tmp_config_dir):
     return work, initial_sha, latest_sha, client
 
 
+@pytest.mark.parametrize("args", [["--detach"], ["-b", "review"]])
+def test_new_worktree_keeps_original_checkout(checkout_repo, args):
+    work, _, latest_sha, _ = checkout_repo
+    dest = work.parent / "review tree"
+    result = CliRunner().invoke(
+        main, ["pr", "checkout", "42", "-R", "owner/repo", "--worktree", str(dest), "--recurse-submodules", *args]
+    )
+    assert result.exit_code == 0, result.output
+    assert _git(dest, "rev-parse", "HEAD").stdout.strip() == latest_sha
+    assert _git(work, "branch", "--show-current").stdout.strip() == "main"
+    assert _git(dest, "branch", "--show-current").stdout.strip() == ("" if "--detach" in args else "review")
+
+
+def test_worktree_refuses_occupied_path_and_wrong_existing_branch(checkout_repo):
+    work, _, _, _ = checkout_repo
+    args = ["pr", "checkout", "42", "-R", "owner/repo", "--worktree"]
+    occupied = CliRunner().invoke(main, [*args, str(work)])
+    assert occupied.exit_code != 0 and "new, nonempty path" in occupied.output
+    dest = work.parent / "another"
+    stale = CliRunner().invoke(main, [*args, str(dest)])
+    assert stale.exit_code != 0 and "another commit" in stale.output
+    unrelated = CliRunner().invoke(main, [*args, str(dest), "-b", "main", "-f"])
+    assert unrelated.exit_code != 0 and "tracking" in unrelated.output
+    assert not dest.exists()
+
+
+def test_worktree_allows_existing_verified_branch(checkout_repo):
+    work, _, latest, _ = checkout_repo
+    dest = work.parent / "existing"
+    _git(work, "fetch", "origin")
+    _git(work, "branch", "-f", "feature", latest)
+    result = CliRunner().invoke(main, ["pr", "checkout", "42", "-R", "owner/repo", "--worktree", str(dest)])
+    assert result.exit_code == 0, result.output
+    assert _git(dest, "rev-parse", "HEAD").stdout.strip() == latest
+
+
+def test_submodule_error_reports_completed_checkout(checkout_repo, monkeypatch):
+    work, _, latest, _ = checkout_repo
+    git = pr_git._git
+
+    def fail_submodule(*args, **kwargs):
+        if "submodule" in args:
+            raise pr_git.GCError("private")
+        return git(*args, **kwargs)
+
+    monkeypatch.setattr(pr_git, "_git", fail_submodule)
+    result = CliRunner().invoke(main, ["pr", "checkout", "42", "-R", "owner/repo", "--detach", "--recurse-submodules"])
+    assert result.exit_code == 1 and "PR checked out" in result.output and "private" not in result.output
+    assert _git(work, "rev-parse", "HEAD").stdout.strip() == latest
+
+
 def test_detach_uses_fetched_head_and_leaves_local_branches_unchanged(checkout_repo):
     work, initial_sha, latest_sha, _ = checkout_repo
     result = CliRunner().invoke(main, ["pr", "checkout", "42", "-R", "owner/repo", "--detach"])

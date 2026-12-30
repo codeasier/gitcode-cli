@@ -6,6 +6,10 @@ from .releases import RELEASE_CAPABILITIES
 
 CAPABILITY_MESSAGES = {
     **RELEASE_CAPABILITIES,
+    "PR_MAINTAINER_EDIT": "GitCode cannot guarantee --no-maintainer-edit on PR creation. No PR was created.",
+    "PR_LIST_APP": "GitCode does not provide a verified PR --app filter. Use --author with a login.",
+    "PR_DISCUSSION_LOCK": "GitCode has no verified API to lock or unlock PR conversations. No change was made.",
+    "PR_UPDATE_REBASE": "GitCode PR branch updates never rewrite published history. Omit --rebase to merge.",
     "ISSUE_CLOSE_REASON": (
         "gc currently does not support 'issue close --reason': no verified GitCode API contract for closing reasons. "
         "No request was sent; omit --reason to close without recording a reason."

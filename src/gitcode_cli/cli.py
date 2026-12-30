@@ -16,6 +16,7 @@ from .commands.browse import browse_cmd
 from .commands.compat import compat_group
 from .commands.config import config_group
 from .commands.discussion import discussion_group
+from .commands.event import event_group
 from .commands.help import help_command, licenses, powershell_completion
 from .commands.issue import issue_group
 from .commands.label import label_group
@@ -98,7 +99,8 @@ set_gc_help(
     gc_command_sections=[
         ("CORE COMMANDS", ["auth", "browse", "issue", "pr", "project", "repo", "release"]),
         ("DISCOVERY AND COMMUNITY COMMANDS", ["search", "label", "org", "discussion"]),
-        ("AUTOMATION COMMANDS", ["run", "workflow"]),
+        ("AUTOMATION COMMANDS", ["event", "run", "workflow"]),
+        ("ALIAS COMMANDS", ["co"]),
         (
             "ADDITIONAL COMMANDS",
             [
@@ -134,6 +136,7 @@ pr_group.short_help = "Manage pull requests"  # type: ignore[attr-defined]
 repo_group.short_help = "Manage repositories"  # type: ignore[attr-defined]
 release_group.short_help = "Manage releases"
 config_group.short_help = "Manage configuration for gc"
+event_group.short_help = "Listen to GitCode events (preview)"
 project_group.short_help = "Work with GitCode organization dashboards"
 status_cmd.short_help = "Show your GitCode work across repositories"
 compat_group.short_help = "Inspect gc ↔ gh compatibility"  # type: ignore[attr-defined]
@@ -171,12 +174,14 @@ main.add_command(browse_cmd)
 main.add_command(config_group)
 main.add_command(status_cmd)
 main.add_command(project_group)
+main.add_command(event_group)
 main.add_command(help_command)
 main.add_command(licenses)
 main.add_command(auth_group)  # type: ignore[attr-defined]
 main.add_command(issue_group)  # type: ignore[attr-defined]
 pr_group.add_command(pr_checks)  # type: ignore[attr-defined]
 main.add_command(pr_group)  # type: ignore[attr-defined]
+main.add_command(pr_group.commands["checkout"], name="co")
 main.add_command(repo_group)  # type: ignore[attr-defined]
 main.add_command(release_group)
 main.add_command(run)  # type: ignore[attr-defined]
@@ -215,6 +220,7 @@ def _add_repo_selector(group: click.Group) -> None:
 
 for _group in (
     issue_group,
+    pr_group,
     run,
     workflow,
     discussion_group,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -8,6 +9,7 @@ import click
 
 from ..errors import APIError, GCError
 from ..json_projection import json_number
+from ..repo import is_single_ref, validate_gitcode_repo
 from ..services import IssueService, PullRequestService, UserService
 from ._current_user import resolve_me
 from ._milestones import milestone_number, resolve_pr_milestone
@@ -257,7 +259,13 @@ class PullRequestAdapter:
         reviewers: tuple[str, ...] | None,
         assignees: tuple[str, ...] | None,
         dry_run: bool,
+        prepare_body: Callable[[str | None], str | None] | None = None,
     ) -> AdapterActionResult:
+        fork_owner, separator, branch = head.partition(":")
+        if separator:
+            validate_gitcode_repo(None, fork_owner, repo)
+            if not is_single_ref(branch):
+                raise click.UsageError("Use --head USER:BRANCH for a same-name fork.")
         resolved_milestone = resolve_pr_milestone(self.milestone_service, owner, repo, milestone)
         people = PRPeoplePlan(self.service, self.user_service, assignees=assignees or (), reviewers=reviewers or ())
         payload = {
@@ -269,6 +277,8 @@ class PullRequestAdapter:
             "labels": _normalize_multi_values(labels),
             "milestone_number": resolved_milestone,
         }
+        if separator:
+            payload["fork_path"] = f"{fork_owner}/{repo}"
         if dry_run:
             preview: dict[str, Any] = {k: v for k, v in payload.items() if v is not None}
             if people.fields:
@@ -277,6 +287,8 @@ class PullRequestAdapter:
                     "approval_reviewers": people.add["approval_reviewers"],
                 }
             return AdapterActionResult(item=preview)
+        if prepare_body:
+            payload["body"] = prepare_body(body)
         item = self.service.create(owner, repo, **payload)
         if people.fields:
             number = milestone_number(item.get("number")) if isinstance(item, dict) else None
@@ -326,6 +338,8 @@ class PullRequestAdapter:
             "title": subject,
             "force_merge": True if admin else None,
         }
+        if merge_method == "squash" and subject:
+            payload["squash_commit_message"] = f"{subject}\n\n{body}" if body else subject
         return self.service.merge(owner, repo, number, **payload)
 
     def review_pr(
@@ -364,6 +378,7 @@ class PullRequestAdapter:
         remove_reviewer: str | None,
         milestone: str | None,
         remove_milestone: bool,
+        prepare_body: Callable[[str | None], str | None] | None = None,
     ) -> dict[str, Any] | None:
         if remove_milestone:
             raise unsupported("PR_EDIT_REMOVE_MILESTONE")
@@ -383,6 +398,8 @@ class PullRequestAdapter:
                 before = labels.read(owner, repo, number, partial=False)
             else:
                 labels.preflight(before, number)
+        if prepare_body:
+            body = prepare_body(body)
         data = {
             k: v
             for k, v in {
@@ -459,6 +476,24 @@ class PullRequestAdapter:
                 }
             )
         return rows
+
+    def status_groups(self, owner: str, repo: str, branch: str | None) -> tuple[dict | None, list[dict], list[dict]]:
+        (login,) = resolve_me(self.user_service, "@me")
+
+        def page(**filters) -> list[dict]:
+            items = self.service.list(owner, repo, state="open", page=1, per_page=100, **filters)
+            if not isinstance(items, list) or len(items) > 100 or any(not isinstance(item, dict) for item in items):
+                raise APIError("Unable to read a pull request status group.")
+            return items
+
+        matches = []
+        if branch:
+            # GitCode's list contract has no head filter. Never select an unrelated branch.
+            for item in page():
+                head = item.get("head")
+                if isinstance(head, dict) and head.get("ref") == branch:
+                    matches.append(item)
+        return matches[0] if len(matches) == 1 else None, page(author=login), page(reviewer=login)
 
     def status(self, owner: str, repo: str, *, conflict_status: bool = False, page: int = 1) -> AdapterActionResult:
         items = (

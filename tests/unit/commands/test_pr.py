@@ -62,6 +62,119 @@ def mock_repo(monkeypatch):
     monkeypatch.setattr("gitcode_cli.commands.pr.resolve_repo", lambda x=None: ("owner", "repo"))
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["lock", "1", "-r", "spam"],
+        ["unlock", "1"],
+        ["update-branch", "1", "--rebase"],
+        ["create", "--no-maintainer-edit"],
+        ["list", "--app", "app"],
+    ],
+)
+def test_pr_platform_gaps_stop_before_requests(args, runner, mock_client):
+    result = runner.invoke(main, ["pr", *args])
+    assert result.exit_code == 1 and "GitCode" in result.output
+    assert not mock_client.mock_calls
+
+
+@pytest.mark.parametrize("content", ["{", "[]", '{"title":""}', '{"title":"ok","body":false}'])
+def test_pr_invalid_recovery_never_submits(tmp_path, runner, mock_client, content):
+    saved = tmp_path / "saved.json"
+    saved.write_text(content)
+    result = runner.invoke(main, ["pr", "create", "-R", "o/r", "--recover", str(saved), "-B", "base", "-H", "head"])
+    assert result.exit_code != 0 and "--recover" in result.output
+    assert not mock_client.mock_calls
+
+
+@pytest.mark.parametrize("options", [["--jq", "."], ["--json", "number", "--jq", ".", "-t", "{{.number}}"]])
+def test_pr_status_invalid_output_fails_locally(options, runner, mock_client):
+    result = runner.invoke(main, ["pr", "status", "-R", "o/r", *options])
+    assert result.exit_code != 0 and "--jq" in result.output
+    assert not mock_client.mock_calls
+
+
+def test_pr_recover_only_imports_text(tmp_path, runner, mock_client):
+    saved = tmp_path / "saved.json"
+    saved.write_text('{"Title":"Saved","Body":"Details","head":"wrong","draft":true}')
+    result = runner.invoke(
+        main, ["pr", "-R", "owner/repo", "create", "--recover", str(saved), "-B", "main", "-H", "feature", "--dry-run"]
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {
+        "title": "Saved",
+        "body": "Details",
+        "base": "main",
+        "head": "feature",
+        "draft": False,
+    }
+    assert not mock_client.mock_calls
+
+
+def test_pr_create_qualified_head_adds_fork_path(runner, mock_client):
+    result = runner.invoke(
+        main, ["pr", "create", "-R", "owner/repo", "-t", "title", "-B", "main", "-H", "fork:fix/one", "--dry-run"]
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["fork_path"] == "fork/repo"
+    assert not mock_client.mock_calls
+
+
+def test_pr_edit_repeatable_flags_preserve_values(monkeypatch, runner, mock_client):
+    edit = MagicMock(return_value={"number": 1})
+    monkeypatch.setattr("gitcode_cli.commands.pr.PullRequestAdapter.edit_pr", edit)
+    result = runner.invoke(main, ["pr", "edit", "1", "-R", "owner/repo", "-l", "one", "-l", "two"])
+    assert result.exit_code == 0, result.output
+    assert edit.call_args.kwargs["add_label"] == "one,two"
+    assert not mock_client.mock_calls
+
+
+def test_pr_create_editor_reads_title_and_body(monkeypatch, runner, mock_client):
+    monkeypatch.setattr("click.edit", lambda: "First line\n\nDescription\n")
+    result = runner.invoke(main, ["pr", "-R", "owner/repo", "create", "-e", "-B", "main", "-H", "feature", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["title"] == "First line"
+    assert json.loads(result.output)["body"] == "Description"
+    assert not mock_client.mock_calls
+
+
+def test_pr_status_groups_are_projected(monkeypatch, runner, mock_client):
+    monkeypatch.setattr("gitcode_cli.commands.pr.get_current_git_branch", lambda: "topic")
+    mock_client.get.side_effect = [
+        {"login": "alice"},
+        [{"number": 4, "head": {"ref": "topic"}}],
+        [{"number": 2, "body": "unselected"}],
+        [{"number": 3}],
+    ]
+    result = runner.invoke(main, ["pr", "-R", "owner/repo", "status", "--json", "number"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {
+        "currentBranch": {"number": 4},
+        "createdBy": [{"number": 2}],
+        "needsReview": [{"number": 3}],
+    }
+    assert mock_client.get.call_args_list[-2].kwargs["params"]["author"] == "alice"
+    assert mock_client.get.call_args.kwargs["params"]["reviewer"] == "alice"
+
+
+def test_pr_diff_controls_and_color(runner, mock_client):
+    mock_client.request.return_value = "+new\x1b[2J\n-old"
+    args = ["pr", "diff", "4", "-R", "owner/repo"]
+    result = runner.invoke(main, [*args, "--color", "always"])
+    assert result.exit_code == 0 and "\x1b[32m" in result.output
+    assert "\x1b[2J" not in result.output and "\\x1b[2J" in result.output
+    raw = runner.invoke(main, [*args, "--allow-escape-sequences", "--color", "never"])
+    assert raw.output == "+new\x1b[2J\n-old\n"
+
+
+def test_pr_diff_web_opens_changed_files(monkeypatch, runner, mock_client):
+    opened = []
+    monkeypatch.setattr("gitcode_cli.commands.pr.open_in_browser", opened.append)
+    result = runner.invoke(main, ["pr", "diff", "4", "-R", "owner/repo", "--web"])
+    assert result.exit_code == 0 and opened == ["https://gitcode.com/owner/repo/pulls/4/files"]
+    assert not mock_client.mock_calls
+
+
 class TestPrList:
     def test_pr_list_default_renders_author_column(self, runner, mock_client, mock_repo):
         mock_client.get.return_value = [
@@ -155,8 +268,7 @@ class TestPrList:
         ]
         result = runner.invoke(main, ["pr", "list", "--json", "number,title"])
         assert result.exit_code == 0
-        assert '"number": 1' in result.output
-        assert '"title": "First PR"' in result.output
+        assert json.loads(result.output) == [{"number": 1, "title": "First PR"}]
 
     def test_pr_list_json_maps_ref_names_and_oids(self, runner, mock_client, mock_repo):
         mock_client.get.return_value = [
@@ -193,8 +305,7 @@ class TestPrList:
         ]
         result = runner.invoke(main, ["pr", "list", "--json", "number,mergedAt"])
         assert result.exit_code == 0
-        assert '"number": 1' in result.output
-        assert '"mergedAt": "2026-05-28T16:00:00+08:00"' in result.output
+        assert json.loads(result.output) == [{"number": 1, "mergedAt": "2026-05-28T16:00:00+08:00"}]
 
     def test_pr_list_search_merged_range_maps_to_api_filters(self, runner, mock_client, mock_repo):
         mock_client.get.return_value = [
@@ -232,7 +343,7 @@ class TestPrList:
                 "per_page": 100,
             },
         )
-        assert '"mergedAt": "2026-05-28T16:00:00+08:00"' in result.output
+        assert json.loads(result.output)[0]["mergedAt"] == "2026-05-28T16:00:00+08:00"
 
     @pytest.mark.parametrize(
         ("search", "expected_search", "expected_params"),
@@ -285,7 +396,7 @@ class TestPrList:
         ]
         result = runner.invoke(main, ["pr", "list", "--json", "number,title,merged_at"])
         assert result.exit_code == 0
-        assert '"merged_at": "2026-05-28T12:00:00+08:00"' in result.output
+        assert json.loads(result.output)[0]["merged_at"] == "2026-05-28T12:00:00+08:00"
 
     def test_pr_list_template_with_json_uses_template(self, runner, mock_client, mock_repo):
         mock_client.get.return_value = [
@@ -993,7 +1104,7 @@ class TestPrMerge:
         mock_client.post.return_value = {"id": 123}
         result = runner.invoke(main, ["pr", "comment", "42", "--body", "hi"])
         assert result.exit_code == 0
-        assert "123" in result.output
+        assert result.output.strip() == "https://gitcode.com/owner/repo/merge_requests/42"
 
     @pytest.mark.parametrize(
         ("body_args", "stdin"),
@@ -1206,7 +1317,7 @@ class TestPrMerge:
         ) as mock_resolver:
             result = runner.invoke(main, ["pr", "comment", "--body", "hi"])
         assert result.exit_code == 0
-        assert "123" in result.output
+        assert result.output.strip() == "https://gitcode.com/owner/repo/merge_requests/42"
         mock_resolver.assert_called_once_with(None)
 
 
@@ -1909,7 +2020,7 @@ class TestPrCreateMissingHtmlUrl:
             ["pr", "create", "--title", "Test", "--body", "Body", "--base", "master", "--head", "feature"],
         )
         assert result.exit_code == 0
-        assert "Created PR #42" in result.output
+        assert result.output.strip() == "https://gitcode.com/owner/repo/merge_requests/42"
 
     def test_pr_create_with_html_url_unchanged(self, runner, mock_client, mock_repo):
         mock_client.post.return_value = {"number": 42, "html_url": "https://example.com/42", "title": "Test"}

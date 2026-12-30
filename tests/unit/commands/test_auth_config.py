@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from io import BytesIO
@@ -282,3 +283,44 @@ def test_clone_uses_host_then_global_protocol_and_keeps_arguments(run, monkeypat
     https = call("https://gitcode.com/org/project.git", "dest", "--depth", "1")
     ssh = call("git@gitcode.com:org/project.git", "dest", "--depth", "1")
     assert clone.call_args_list == [https, ssh, https, ssh]
+
+
+@pytest.mark.parametrize("title", [(), ("--title", "Explicit")])
+def test_pr_create_uses_configured_editor_for_title_or_body(run, monkeypatch, title):
+    run("config", "set", "editor", "code --wait")
+    run("config", "set", "prompt", "disabled")
+
+    def edit(argv, **kwargs):
+        assert argv[:2] == ["code", "--wait"]
+        Path(argv[-1]).write_text("Description" if title else "From editor\n\nDescription")
+
+    monkeypatch.setattr(utils.subprocess, "run", edit)
+    client = MagicMock()
+    monkeypatch.setattr("gitcode_cli.context.AppContext.client", lambda self: client)
+    result = run("pr", "-R", "org/project", "create", *title, "-e", "-B", "main", "-H", "feature", "--dry-run")
+    data = json.loads(result)
+    assert data["title"] == ("Explicit" if title else "From editor")
+    assert data["body"] == "Description"
+    assert not client.mock_calls
+
+
+def test_disabled_prompt_skips_implicit_comment_editor_on_tty(run, monkeypatch):
+    run("config", "set", "prompt", "disabled")
+    tty = MagicMock()
+    tty.stdin.isatty.return_value = True
+    monkeypatch.setattr("gitcode_cli.commands.pr.sys", tty)
+    monkeypatch.setattr(click, "edit", lambda *args: pytest.fail("unexpected editor"))
+    client = MagicMock()
+    user = {"id": "user-7", "login": "alice"}
+    comment = {
+        "id": 20,
+        "user": user,
+        "body": "original",
+        "comment_type": "pr_comment",
+        "created_at": "2026-10-30T10:00:00Z",
+    }
+    client.get.side_effect = [user, [comment]]
+    monkeypatch.setattr("gitcode_cli.context.AppContext.client", lambda self: client)
+    result = run("pr", "comment", "42", "-R", "org/project", "--edit-last", code=1)
+    assert "Use --editor" in result
+    client.patch.assert_not_called()

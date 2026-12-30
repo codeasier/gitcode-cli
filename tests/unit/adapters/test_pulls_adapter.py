@@ -6,6 +6,7 @@ import click
 import pytest
 
 from gitcode_cli.adapters.pulls import PullRequestAdapter
+from gitcode_cli.errors import APIError
 
 
 @pytest.fixture
@@ -27,6 +28,56 @@ def adapter(service, milestone_service):
 
 
 class TestPullRequestAdapter:
+    @pytest.mark.parametrize("rows", [None, {"items": []}, [None], [{}] * 101])
+    def test_status_groups_reject_unverified_pages(self, service, rows):
+        users = MagicMock()
+        users.current.return_value = {"login": "me"}
+        service.list.return_value = rows
+        with pytest.raises(APIError, match="status group"):
+            PullRequestAdapter(service, users).status_groups("o", "r", None)
+
+    def test_status_groups_ambiguous_head_has_no_current_pr(self, service):
+        users = MagicMock()
+        users.current.return_value = {"login": "me"}
+        service.list.side_effect = [
+            [{"number": n, "head": {"ref": "topic"}} for n in (1, 2)],
+            [{"number": 3}],
+            [],
+        ]
+        assert PullRequestAdapter(service, users).status_groups("o", "r", "topic") == (None, [{"number": 3}], [])
+
+    @pytest.mark.parametrize("current", [None, {"id": False}, {"login": " "}, {}])
+    def test_comment_history_rejects_malformed_current_user(self, service, current):
+        users = MagicMock()
+        users.current.return_value = current
+        with pytest.raises(click.ClickException):
+            PullRequestAdapter(service, users).last_owned_comment("o", "r", 5)
+        service.list_comments.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "comments",
+        [
+            None,
+            [None],
+            [{"comment_type": "unknown"}],
+            [{"comment_type": "pr_comment", "user": {"login": "me"}}],
+            *[
+                [{"comment_type": "pr_comment", "user": {"id": 1}, "id": key, "created_at": date}]
+                for key, date in [(True, None), (0, None), (1, None), (1, "2025-01-01T00:00:00")]
+            ],
+        ],
+    )
+    def test_comment_history_refuses_ambiguous_order_or_ownership(self, service, comments):
+        users = MagicMock()
+        users.current.return_value = {"id": 1}
+        service.list_comments.return_value = comments
+        with pytest.raises(click.ClickException):
+            PullRequestAdapter(service, users).last_owned_comment("o", "r", 5)
+
+    def test_comment_history_requires_user_service(self, adapter):
+        with pytest.raises(click.ClickException):
+            adapter.last_owned_comment("o", "r", 5)
+
     def test_list_prs_normalizes_labels(self, adapter, service):
         service.list.return_value = [{"number": 1}]
 
@@ -207,6 +258,7 @@ class TestPullRequestAdapter:
             42,
             merge_method="merge",
             squash=True,
+            squash_commit_message="Merge subject\n\nMerge body",
             description="Merge body",
             title="Merge subject",
             force_merge=True,

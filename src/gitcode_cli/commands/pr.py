@@ -19,25 +19,40 @@ from ..cli_compat import (
 from ..errors import APIError, GCError
 from ..formatters import format_pr_audit_list, format_pr_detail, format_pr_list, output_result
 from ..helptext import GCSectionGroup, set_gc_help
-from ..json_projection import project_pr
 from ..personal_pr_status import SCOPES, personal_status
+from ..pr_branch import change_branch, target_for
 from ..pr_git import checkout_head, delete_head
 from ..pr_update_plan import MAX_PR_NUMBER, build_update_plan
+from ..pr_worktree import add_worktree, update_submodules
 from ..repo import resolve_repo
 from ..services import IssueService, PullRequestService, UserService
 from ..utils import (
+    confirm,
+    edit_text,
     get_current_git_branch,
     open_in_browser,
     parse_pr_url,
     prompt_if_missing,
     read_body_file,
     read_template_file,
+    require_prompt,
     resolve_pr_arg,
     safe_echo,
     safe_number,
 )
 from ._created_output import PR_FIELDS, created_output
 from ._pr_diff_names import exclude_patterns, excluded
+from ._pr_extras import PRExtras, attachment, check_create, checked_pr, checked_target
+from ._pr_options import create_text, echo_diff, reject_option, status_fields
+from ._pr_output import (
+    VIEW_FIELDS,
+    comment_url,
+    creation_url,
+    selected_collections,
+    summary,
+    view_collections,
+    with_creation_url,
+)
 
 
 def _resolve_pr_repo(explicit: str | None, identifier: str | None) -> tuple[str, str]:
@@ -48,26 +63,6 @@ def _resolve_pr_repo(explicit: str | None, identifier: str | None) -> tuple[str,
             raise click.ClickException("Pull request URL conflicts with --repo.")
         return owner, repo
     return resolve_repo(explicit)
-
-
-def _pr_merged_at(item: dict) -> str | None:
-    value = item.get("mergedAt") or item.get("merged_at")
-    return str(value) if value else None
-
-
-def _pr_ref_name(value: object) -> object:
-    return value.get("ref") if isinstance(value, dict) else value
-
-
-def _pr_ref_oid(value: object) -> str | None:
-    if not isinstance(value, dict):
-        return None
-    sha = value.get("sha")
-    return sha if isinstance(sha, str) and sha else None
-
-
-def _normalize_pr_fields(item: dict) -> dict:
-    return project_pr(item)
 
 
 def _normalize_closing_issue(item: dict) -> dict:
@@ -87,22 +82,6 @@ def _normalize_closing_issue(item: dict) -> dict:
         "state": state,
         "url": item.get("html_url") or item.get("url"),
     }
-
-
-def _normalize_pr_actor(value: object) -> object:
-    if not isinstance(value, dict):
-        return value
-    login = value.get("login") or value.get("username") or value.get("name")
-    return {
-        "id": value.get("id"),
-        "is_bot": bool(value.get("is_bot", False)),
-        "login": login,
-        "name": value.get("name") or login,
-    }
-
-
-def _normalize_pr_view_fields(item: dict) -> dict:
-    return project_pr(item)
 
 
 def _json_field_requested(json_fields: str | None, field: str) -> bool:
@@ -218,6 +197,64 @@ def pr_group() -> None:
     pass
 
 
+@pr_group.command("lock", short_help="Lock conversation on a pull request (unsupported)")
+@click.argument("identifier", required=False)
+@click.option("-R", "--repo")
+@click.option("-r", "--reason", help="Lock reason: off_topic, resolved, spam or too_heated.")
+def pr_lock(**_kwargs) -> None:
+    """GitCode has no verified conversation lock operation."""
+    raise unsupported("PR_DISCUSSION_LOCK")
+
+
+@pr_group.command("unlock", short_help="Unlock conversation on a pull request (unsupported)")
+@click.argument("identifier", required=False)
+@click.option("-R", "--repo")
+def pr_unlock(**_kwargs) -> None:
+    """GitCode has no verified conversation unlock operation."""
+    raise unsupported("PR_DISCUSSION_LOCK")
+
+
+@pr_group.command("revert", short_help="Create a revert PR for a verified merge commit")
+@click.argument("number", type=click.IntRange(min=1, max=MAX_PR_NUMBER))
+@click.option("-R", "--repo", "repo_name", help="Explicit GitCode OWNER/REPO.")
+@click.option("--merge-commit", required=True, help="Full SHA of the original two-parent merge.")
+@click.option("-b", "--body", help="Body for the revert pull request.")
+@click.option("-F", "--body-file", help="File containing the revert pull request body.")
+@click.option("-d", "--draft", is_flag=True, help="Mark the revert pull request as a draft.")
+@click.option("-t", "--title", help="Title for the revert pull request.")
+@click.pass_context
+def pr_revert(ctx, number, repo_name, merge_commit, title, body, body_file, draft) -> None:
+    """Push a new branch and create a revert PR. Requires -R, SSH access, Git merge-tree
+    with --merge-base, and an unchanged same-repository source branch. The merge must
+    be among the latest 1000 first-parent commits of the recorded base. No branch is
+    deleted if creating the PR fails."""
+    app = ctx.obj["app"]
+    target = target_for(repo_name, app.repo, number)
+    body = get_body_from_options(body=body, body_file=body_file, editor=False)
+    if title is not None and not title.strip():
+        raise click.UsageError("Specify a nonempty revert title.")
+    result = change_branch(
+        target, app.token, PullRequestService(app.client()), merge=merge_commit, title=title, body=body, draft=draft
+    )
+    safe_echo(redact(result, app.token))
+
+
+@pr_group.command("update-branch", short_help="Merge the verified base into a PR branch")
+@click.argument("number", type=click.IntRange(min=1, max=MAX_PR_NUMBER))
+@click.option("-R", "--repo", "repo_name", help="Explicit GitCode OWNER/REPO.")
+@click.option("--rebase", is_flag=True, help="Unsupported: rewriting published history is disabled.")
+@click.pass_context
+def pr_update_branch(ctx, number, repo_name, rebase) -> None:
+    """Fast-forward or merge in a disposable bare repository. Requires -R, SSH access,
+    and current head/base SHAs on distinct branches of the same repository. Never
+    updates the default branch. Use gc pr update-plan for a read-only comparison."""
+    if rebase:
+        raise unsupported("PR_UPDATE_REBASE")
+    app = ctx.obj["app"]
+    target = target_for(repo_name, app.repo, number)
+    safe_echo(redact(change_branch(target, app.token, PullRequestService(app.client())), app.token))
+
+
 @pr_group.command("merge")
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
 @click.argument("identifier", required=False)
@@ -225,14 +262,14 @@ def pr_group() -> None:
 @click.option("-s", "--squash", is_flag=True, help="Squash the pull request.")
 @click.option("-r", "--rebase", is_flag=True, help="Rebase the pull request.")
 @click.option("-d", "--delete-branch", is_flag=True, help="Delete the remote branch after merge.")
-@click.option("-b", "--body")
-@click.option("-F", "--body-file")
-@click.option("-t", "--subject")
-@click.option("-A", "--author-email")
-@click.option("--auto", is_flag=True)
+@click.option("-b", "--body", help="Merge commit body.")
+@click.option("-F", "--body-file", help="Read merge commit body from file or '-' for stdin.")
+@click.option("-t", "--subject", help="Merge commit subject.")
+@click.option("-A", "--author-email", help="Unsupported: GitCode controls the commit author email.")
+@click.option("--auto", is_flag=True, help="Unsupported: GitCode has no verified auto-merge API.")
 @click.option("--disable-auto", is_flag=True, help="Unsupported: no verified per-PR auto-merge API.")
 @click.option("--match-head-commit", help="Unsupported: the GitCode merge API has no atomic expected-head condition.")
-@click.option("--admin", is_flag=True)
+@click.option("--admin", is_flag=True, help="Request a force merge (requires GitCode administrator permission).")
 @click.pass_context
 def pr_merge(
     ctx: click.Context,
@@ -255,21 +292,21 @@ def pr_merge(
         raise unsupported("PR_MERGE_MATCH_HEAD_COMMIT")
     if disable_auto:
         raise unsupported("PR_MERGE_DISABLE_AUTO")
-    app = ctx.obj["app"]
-    owner, repo = _resolve_pr_repo(repo_name or app.repo, identifier)
     if author_email is not None:
         raise unsupported("PR_MERGE_AUTHOR_EMAIL")
     if auto:
         raise unsupported("PR_MERGE_AUTO")
+    if sum([merge, squash, rebase]) > 1:
+        raise click.UsageError("-m, -s, and -r are mutually exclusive. Specify only one merge method.")
+    body = get_body_from_options(body=body, body_file=body_file, editor=False)
+    app = ctx.obj["app"]
+    owner, repo = _resolve_pr_repo(repo_name or app.repo, identifier)
     service = PullRequestService(app.client())
     resolved_identifier = resolve_pr_identifier_or_current_branch(identifier)
     owner, repo, number = resolve_pr_arg(resolved_identifier, owner, repo, service)
     number = int(number)
     selected = [merge, squash, rebase]
-    if sum(selected) > 1:
-        raise click.UsageError("-m, -s, and -r are mutually exclusive. Specify only one merge method.")
     merge_method = ["merge", "squash", "rebase"][selected.index(True)] if any(selected) else "merge"
-    body = get_body_from_options(body=body, body_file=body_file, editor=False)
     pr_item = service.get(owner, repo, number)
     adapter = PullRequestAdapter(service)
     item = adapter.merge_pr(owner, repo, number, merge_method=merge_method, body=body, subject=subject, admin=admin)
@@ -290,6 +327,7 @@ def pr_merge(
 
 
 @pr_group.command("comment")
+@attachment
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
 @click.argument("identifier", required=False)
 @click.option("-b", "--body")
@@ -318,6 +356,7 @@ def pr_merge(
 @click.pass_context
 def pr_comment(
     ctx: click.Context,
+    attach: tuple[str, ...],
     repo_name: str | None,
     identifier: str | None,
     body: str | None,
@@ -336,6 +375,10 @@ def pr_comment(
     yes: bool,
 ) -> None:
     history_mode = edit_last or delete_last
+    if attach:
+        _check_attachment_comment(
+            ctx, repo_name, identifier, (web, history_mode), (discussion_id, path, position, line, commit_id)
+        )
     if sum([body is not None, body_file is not None, editor, web]) > 1:
         raise click.UsageError("Specify only one of --body, --body-file, --editor, or --web.")
     _validate_pr_comment_history_flags(
@@ -391,6 +434,9 @@ def pr_comment(
         )
         return
     body = get_body_from_options(body=body, body_file=body_file, editor=editor)
+    if attach:
+        _post_attachment_comment(service, owner, repo, number, attach, app.token, editor, body)
+        return
     body = prompt_if_missing(body, "Body")
     if discussion_id is not None:
         item = service.reply(owner, repo, number, discussion_id, body=body) or {}
@@ -402,7 +448,27 @@ def pr_comment(
         else _resolve_comment_position_from_line(service, owner, repo, number, path, line, side)
     )
     item = service.comment(owner, repo, number, body=body, path=path, position=resolved_position)
-    safe_echo(str(item["id"]))
+    safe_echo(comment_url(owner, repo, number, item))
+
+
+def _check_attachment_comment(ctx, repo_name, identifier, modes, inline):
+    checked_target(ctx.obj["app"], repo_name, identifier or "")
+    if (
+        any(modes)
+        or any(value is not None for value in inline)
+        or ctx.get_parameter_source("side") != click.core.ParameterSource.DEFAULT
+    ):
+        raise click.UsageError("--attach requires a new ordinary PR comment without inline or web options.")
+
+
+def _post_attachment_comment(service, owner, repo, number, attach, token, editor, body):
+    if editor and body is None:
+        raise click.ClickException("Comment cancelled.")
+    checked_pr(service, owner, repo, number)
+    extras = PRExtras(service, owner, repo, attach, token)
+    with extras.writing():
+        item = service.comment(owner, repo, number, body=extras.append(body) or "")
+    safe_echo(comment_url(owner, repo, number, item))
 
 
 def _validate_pr_comment_history_flags(
@@ -444,13 +510,15 @@ def _handle_pr_comment_history(
         raise click.ClickException("No ordinary pull request comment from the current user was found.")
     if delete_last:
         assert comment is not None
-        if not yes and not click.confirm("Delete your last pull request comment?", default=False):
+        if not yes and not confirm("Delete your last pull request comment?", default=False):
             raise click.ClickException("Aborted.")
         service.delete_comment(owner, repo, int(comment["id"]))
         safe_echo(f"Deleted last comment on pull request #{number}")
         return
     if editor or (body is None and body_file is None and sys.stdin.isatty()):
-        body = click.edit((comment or {}).get("body") or "")
+        if not editor:
+            require_prompt("Use --editor, --body or --body-file.")
+        body = edit_text((comment or {}).get("body") or "")
         if body is None:
             raise click.ClickException("Comment edit cancelled.")
     else:
@@ -461,13 +529,14 @@ def _handle_pr_comment_history(
         raise click.UsageError("Comment body must not be empty.")
     if comment is None:
         item = service.comment(owner, repo, number, body=body) or {}
-        safe_echo(str(item.get("id") or "Comment posted."))
+        safe_echo(comment_url(owner, repo, number, item))
     else:
         service.update_comment(owner, repo, int(comment["id"]), body=body)
         safe_echo(f"Edited last comment on pull request #{number}")
 
 
 @pr_group.command("review")
+@attachment
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
 @click.argument("identifier", required=False)
 @click.option("-a", "--approve", is_flag=True, help="Approve the pull request. GitCode maps this to its review API.")
@@ -484,6 +553,7 @@ def _handle_pr_comment_history(
 @click.pass_context
 def pr_review(
     ctx: click.Context,
+    attach: tuple[str, ...],
     repo_name: str | None,
     identifier: str | None,
     approve: bool,
@@ -499,7 +569,11 @@ def pr_review(
     if request_changes:
         raise unsupported("PR_REVIEW_REQUEST_CHANGES")
     body = get_body_from_options(body=body, body_file=body_file, editor=False)
-    if comment and not body:
+    if attach:
+        if not comment or force:
+            raise click.UsageError("--attach requires --comment without --force.")
+        checked_target(ctx.obj["app"], repo_name, identifier or "")
+    if comment and not body and not attach:
         raise click.ClickException("Body is required when using --comment.")
     if approve and body:
         raise click.ClickException("GitCode review API does not support gh-style approval review body.")
@@ -511,18 +585,26 @@ def pr_review(
     owner, repo, number = resolve_pr_arg(resolved_identifier, owner, repo, service)
     number = int(number)
     adapter = PullRequestAdapter(service)
-    result = adapter.review_pr(
-        owner,
-        repo,
-        number,
-        approve=approve,
-        body=body,
-        comment=comment,
-        request_changes=request_changes,
-        force=force,
-    )
+    if attach:
+        checked_pr(service, owner, repo, number)
+    extras = PRExtras(service, owner, repo, attach, app.token)
+    with extras.writing():
+        result = adapter.review_pr(
+            owner,
+            repo,
+            number,
+            approve=approve,
+            body=extras.append(body),
+            comment=comment,
+            request_changes=request_changes,
+            force=force,
+        )
     if comment:
-        safe_echo(f"Posted pull request comment {result.item['id']}")
+        safe_echo(
+            comment_url(owner, repo, number, result.item)
+            if attach
+            else f"Posted pull request comment {result.item['id']}"
+        )
         return
     safe_echo(f"Reviewed pull request #{number}")
 
@@ -552,19 +634,26 @@ def pr_reopen(ctx: click.Context, repo_name: str | None, identifier: str | None,
     safe_echo(f"Reopened pull request #{safe_number(item, number)}")
 
 
+def _join_edit_values(_ctx, _param, values):
+    return ",".join(values) if values else None
+
+
 @pr_group.command("edit")
+@attachment
+@click.option("--add-project", multiple=True, help="Add to an organization Kanban by title.")
+@click.option("--remove-project", multiple=True, help="Remove from an organization Kanban by title.")
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
 @click.argument("identifier", required=False)
 @click.option("-t", "--title")
 @click.option("-b", "--body")
 @click.option("-F", "--body-file")
 @click.option("-B", "--base", help="Unsupported: GitCode does not allow changing a pull request's base branch.")
-@click.option("-a", "--add-assignee")
-@click.option("-l", "--add-label")
-@click.option("-r", "--add-reviewer")
-@click.option("--remove-assignee")
-@click.option("--remove-label")
-@click.option("--remove-reviewer")
+@click.option("-a", "--add-assignee", multiple=True, callback=_join_edit_values, help="Assign users by login.")
+@click.option("-l", "--add-label", multiple=True, callback=_join_edit_values, help="Add labels by name.")
+@click.option("-r", "--add-reviewer", multiple=True, callback=_join_edit_values, help="Add approval reviewers.")
+@click.option("--remove-assignee", multiple=True, callback=_join_edit_values, help="Unassign users by login.")
+@click.option("--remove-label", multiple=True, callback=_join_edit_values, help="Remove labels by name.")
+@click.option("--remove-reviewer", multiple=True, callback=_join_edit_values, help="Remove approval reviewers.")
 @click.option("-m", "--milestone")
 @click.option(
     "--remove-milestone", is_flag=True, help="Currently unsupported: no verified milestone-clearing API contract."
@@ -572,6 +661,9 @@ def pr_reopen(ctx: click.Context, repo_name: str | None, identifier: str | None,
 @click.pass_context
 def pr_edit(
     ctx: click.Context,
+    attach: tuple[str, ...],
+    add_project: tuple[str, ...],
+    remove_project: tuple[str, ...],
     repo_name: str | None,
     identifier: str | None,
     title: str | None,
@@ -591,7 +683,13 @@ def pr_edit(
         raise unsupported("PR_EDIT_BASE")
     if remove_milestone:
         raise unsupported("PR_EDIT_REMOVE_MILESTONE")
+    if body is not None and body_file is not None:
+        raise click.UsageError("--body and --body-file are mutually exclusive")
     app = ctx.obj["app"]
+    if attach or add_project or remove_project:
+        checked_target(app, repo_name, identifier or "")
+        if title is not None and not title.strip():
+            raise click.UsageError("The PR title must not be empty.")
     owner, repo = _resolve_pr_repo(repo_name or app.repo, identifier)
     service = PullRequestService(app.client())
     resolved_identifier = resolve_pr_identifier_or_current_branch(identifier)
@@ -599,6 +697,16 @@ def pr_edit(
     number = int(number)
     if body_file:
         body = read_body_file(body_file)
+    append_existing = bool(attach and body is None)
+    if attach or add_project or remove_project:
+        before = checked_pr(service, owner, repo, number)
+        if append_existing:
+            body = before.get("body")
+            if not isinstance(body, str):
+                raise click.UsageError("Cannot verify the existing PR body. Supply --body explicitly.")
+    extras = PRExtras(service, owner, repo, attach, app.token, add_project, remove_project)
+    if append_existing:
+        extras.append_to = number
     if not any(
         [
             title is not None,
@@ -613,27 +721,35 @@ def pr_edit(
             remove_milestone,
         ]
     ):
+        if add_project or remove_project:
+            extras.link(number, changed=False)
+            safe_echo(f"Updated projects for pull request #{number}")
+            return
         raise click.UsageError("must specify at least one field to edit")
     adapter = PullRequestAdapter(service, UserService(service.client), milestone_service=IssueService(service.client))
-    item = adapter.edit_pr(
-        owner,
-        repo,
-        number,
-        title=title,
-        body=body,
-        add_assignee=add_assignee,
-        add_label=add_label,
-        add_reviewer=add_reviewer,
-        remove_assignee=remove_assignee,
-        remove_label=remove_label,
-        remove_reviewer=remove_reviewer,
-        milestone=milestone,
-        remove_milestone=remove_milestone,
-    )
+    with extras.writing():
+        item = adapter.edit_pr(
+            owner,
+            repo,
+            number,
+            title=title,
+            body=body,
+            add_assignee=add_assignee,
+            add_label=add_label,
+            add_reviewer=add_reviewer,
+            remove_assignee=remove_assignee,
+            remove_label=remove_label,
+            remove_reviewer=remove_reviewer,
+            milestone=milestone,
+            remove_milestone=remove_milestone,
+            **({"prepare_body": extras.append} if attach else {}),
+        )
+    extras.link(number, changed=True)
     safe_echo(f"Edited pull request #{safe_number(item, number)}")
 
 
 @pr_group.command("list")
+@click.option("--app", callback=reject_option, expose_value=False, help="Unsupported: filter by --author instead.")
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
 @click.option("-s", "--state")
 @click.option("-A", "--author")
@@ -691,7 +807,15 @@ def pr_list(
         list_kwargs["merged_before"] = merged_before
     items = adapter.list_prs(owner, repo, **list_kwargs)
     if json_fields is not None or jq_query or template:
-        items = [_normalize_pr_fields(item) for item in items]
+        items = [summary(item) for item in items]
+        selected_collections(
+            service,
+            owner,
+            repo,
+            {key.strip() for key in (json_fields or "").split(",")},
+            items,
+            _normalize_closing_issue,
+        )
 
     def default_formatter(data):
         output = format_pr_list(data)
@@ -736,7 +860,9 @@ def pr_view(
     if web:
         open_in_browser(item["html_url"])
         return
-    output_item = _normalize_pr_view_fields(item) if item and (json_fields or jq_query or template) else item
+    output_item = summary(item) if item and (json_fields or jq_query or template) else item
+    if json_fields and isinstance(output_item, dict):
+        view_collections(service, owner, repo, number, {key.strip() for key in json_fields.split(",")}, output_item)
     if _json_field_requested(json_fields, "closingIssuesReferences"):
         output_item = dict(output_item or {})
         related_issues = service.list_issues(owner, repo, number) or []
@@ -774,22 +900,28 @@ def pr_view(
 
 
 @pr_group.command("create")
+@attachment
+@click.option("-p", "--project", multiple=True, help="Add the new PR to an organization Kanban by title.")
+@click.option(
+    "--no-maintainer-edit", is_flag=True, callback=reject_option, expose_value=False, help="Unsupported on GitCode."
+)
+@click.option("--recover", help="Read title and body from a JSON file. Review with --dry-run before submitting.")
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
-@click.option("-t", "--title")
-@click.option("-b", "--body")
-@click.option("-F", "--body-file")
-@click.option("-e", "--editor", is_flag=True)
+@click.option("-t", "--title", help="Pull request title.")
+@click.option("-b", "--body", help="Pull request description.")
+@click.option("-F", "--body-file", help="Read the description from a file or '-' for stdin.")
+@click.option("-e", "--editor", is_flag=True, help="Write the title on the first line and the body below it.")
 @click.option("-f", "--fill", is_flag=True, help="Use commit info for title and body.")
 @click.option("--fill-first", is_flag=True, help="Use first commit info for title and body.")
 @click.option("--fill-verbose", is_flag=True, help="Use all commits for body description.")
-@click.option("--dry-run", is_flag=True)
-@click.option("-B", "--base")
-@click.option("-H", "--head")
-@click.option("-d", "--draft", is_flag=True)
-@click.option("-m", "--milestone")
-@click.option("-l", "--label", "labels", multiple=True)
-@click.option("-r", "--reviewer", "reviewers", multiple=True)
-@click.option("-a", "--assignee", "assignees", multiple=True)
+@click.option("--dry-run", is_flag=True, help="Print the proposed payload without creating a PR.")
+@click.option("-B", "--base", help="Branch to merge into.")
+@click.option("-H", "--head", help="Source branch, or USER:BRANCH for a same-name fork (default: current branch).")
+@click.option("-d", "--draft", is_flag=True, help="Create a draft pull request.")
+@click.option("-m", "--milestone", help="Milestone name or number.")
+@click.option("-l", "--label", "labels", multiple=True, help="Add labels by name.")
+@click.option("-r", "--reviewer", "reviewers", multiple=True, help="Request approval from GitCode users.")
+@click.option("-a", "--assignee", "assignees", multiple=True, help="Assign GitCode users by login.")
 @click.option("-w", "--web", is_flag=True, help="Open the pull request in the web browser.")
 @click.option("--json", "json_fields", help="Output JSON. Optionally specify comma-separated fields.")
 @click.option("-q", "--jq", "jq_query", help="Filter JSON output using a jq expression.")
@@ -797,6 +929,9 @@ def pr_view(
 @click.pass_context
 def pr_create(
     ctx: click.Context,
+    attach: tuple[str, ...],
+    project: tuple[str, ...],
+    recover: str | None,
     repo_name: str | None,
     title: str | None,
     body: str | None,
@@ -818,7 +953,15 @@ def pr_create(
     jq_query: str | None,
     template: str | None,
 ) -> None:
+    if sum([fill, fill_first, fill_verbose]) > 1:
+        raise click.UsageError("Choose only one of --fill, --fill-first and --fill-verbose.")
+    if recover is not None and web:
+        raise click.UsageError("--recover cannot be combined with --web.")
     app = ctx.obj["app"]
+    if attach or project:
+        if web or dry_run:
+            raise click.UsageError("--attach and --project cannot be combined with --web or --dry-run.")
+        checked_target(app, repo_name)
     owner, repo = resolve_repo(repo_name or app.repo)
     if web:
         open_in_browser(f"https://gitcode.com/{owner}/{repo}/pulls/new")
@@ -830,24 +973,8 @@ def pr_create(
     if not base:
         base = get_default_base_branch()
 
-    fill_mode = None
-    if fill_verbose:
-        fill_mode = "verbose"
-    elif fill_first:
-        fill_mode = "first"
-    elif fill:
-        fill_mode = "last"
-
-    if fill_mode:
-        fill_title, fill_body = get_fill_info(fill_mode)
-        if title is None:
-            title = fill_title
-        if body is None:
-            body = fill_body
-
-    if template and (body is not None or body_file is not None or editor):
-        raise click.UsageError("--template cannot be used with --body, --body-file, --editor, or fill body content.")
-
+    fill_mode = "verbose" if fill_verbose else "first" if fill_first else "last" if fill else None
+    title, body, editor = create_text(title, body, body_file, editor, template, fill_mode, recover, get_fill_info)
     title = prompt_if_missing(title, "Title")
     body = (
         read_template_file(template)
@@ -856,29 +983,35 @@ def pr_create(
     )
     service = PullRequestService(app.client())
     adapter = PullRequestAdapter(service, UserService(service.client), milestone_service=IssueService(service.client))
-    result = adapter.create_pr(
-        owner,
-        repo,
-        title=title,
-        body=body,
-        base=base,
-        head=head,
-        draft=draft,
-        milestone=milestone,
-        labels=labels,
-        reviewers=reviewers,
-        assignees=assignees,
-        dry_run=dry_run,
-    )
+    if attach or project:
+        check_create(title, base, head, labels)
+    extras = PRExtras(service, owner, repo, attach, app.token, project)
+    with extras.writing():
+        result = adapter.create_pr(
+            owner,
+            repo,
+            title=title,
+            body=body,
+            base=base,
+            head=head,
+            draft=draft,
+            milestone=milestone,
+            labels=labels,
+            reviewers=reviewers,
+            assignees=assignees,
+            dry_run=dry_run,
+            **({"prepare_body": extras.append} if attach else {}),
+        )
+    extras.link_creation(result.item)
     if dry_run:
         safe_echo(json.dumps(result.item or {}, indent=2, sort_keys=True))
         return
     item = created_output(
-        result.item,
+        with_creation_url(owner, repo, result.item),
         kind="PR",
         json_fields=json_fields,
         jq_query=jq_query,
-        project=project_pr,
+        project=summary,
         read=lambda number: service.get(owner, repo, number),
         readback_done=milestone is not None or bool(assignees or reviewers),
     )
@@ -887,11 +1020,7 @@ def pr_create(
         json_fields,
         jq_query,
         None,
-        default_formatter=lambda data: safe_echo(
-            data.get("html_url")
-            or data.get("url")
-            or (f"Created PR #{data['number']}" if "number" in data else "Created pull request")
-        ),
+        default_formatter=lambda data: safe_echo(creation_url(owner, repo, data)),
     )
 
 
@@ -926,6 +1055,15 @@ def pr_close(
 
 
 @pr_group.command("diff")
+@click.option("--allow-escape-sequences", is_flag=True, help="Allow raw terminal controls in diff text and filenames.")
+@click.option(
+    "--color",
+    type=click.Choice(["auto", "always", "never"]),
+    default="auto",
+    show_default=True,
+    help="Color added, removed and hunk lines.",
+)
+@click.option("-w", "--web", is_flag=True, help="Open the changed files page in the web browser.")
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
 @click.argument("identifier", required=False)
 @click.option("--name-only", is_flag=True, help="Display only names of changed files.")
@@ -942,12 +1080,17 @@ def pr_close(
 @click.pass_context
 def pr_diff(
     ctx: click.Context,
+    allow_escape_sequences: bool,
+    color: str,
+    web: bool,
     repo_name: str | None,
     identifier: str | None,
     name_only: bool,
     patch: bool,
     exclude: tuple[str, ...],
 ) -> None:
+    if (web and (patch or name_only or exclude)) or (patch and color == "always"):
+        raise click.UsageError("--web cannot filter output; --patch cannot be colored.")
     if name_only and patch:
         raise click.UsageError("--name-only cannot be used with --patch.")
     if exclude and not name_only:
@@ -958,6 +1101,9 @@ def pr_diff(
     service = PullRequestService(app.client())
     resolved_identifier = resolve_pr_identifier_or_current_branch(identifier)
     owner, repo, number = resolve_pr_arg(resolved_identifier, owner, repo, service)
+    if web:
+        open_in_browser(f"https://gitcode.com/{owner}/{repo}/pulls/{int(number)}/files")
+        return
     if patch:
         output = click.open_file("-", mode="wb")
         if output.isatty():
@@ -982,13 +1128,17 @@ def pr_diff(
             if not patterns or not excluded(path, patterns):
                 paths.append(path)
         if paths:
-            safe_echo("\n".join(paths))
+            echo_diff("\n".join(paths), "never", allow_escape_sequences)
         return
     diff_text = service.diff(owner, repo, int(number))
-    safe_echo(diff_text)
+    echo_diff(diff_text, color, allow_escape_sequences)
 
 
 @pr_group.command("checkout")
+@click.option(
+    "--worktree", metavar="PATH", help="Create a new linked worktree at PATH without switching this checkout."
+)
+@click.option("--recurse-submodules", is_flag=True, help="Initialize and update submodules recursively after checkout.")
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
 @click.argument("identifier", required=False)
 @click.option("-b", "--branch", help="Local branch name to checkout into.")
@@ -997,6 +1147,8 @@ def pr_diff(
 @click.pass_context
 def pr_checkout(
     ctx: click.Context,
+    worktree: str | None,
+    recurse_submodules: bool,
     repo_name: str | None,
     identifier: str | None,
     branch: str | None,
@@ -1009,7 +1161,15 @@ def pr_checkout(
     resolved_identifier = resolve_pr_identifier_or_current_branch(identifier)
     owner, repo, number = resolve_pr_arg(resolved_identifier, owner, repo, service)
     item = service.get(owner, repo, int(number))
-    local_branch = checkout_head(item, branch, detach=detach, force=force)
+    if worktree is not None:
+        local_branch = add_worktree(item, worktree, branch, detach, force)
+    else:
+        local_branch = checkout_head(item, branch, detach=detach, force=force)
+    if recurse_submodules:
+        update_submodules(worktree)
+    if worktree is not None:
+        safe_echo(f"Checked out pull request #{number} in worktree {worktree}")
+        return
     if detach:
         safe_echo(f"Checked out pull request #{number} with detached HEAD")
     else:
@@ -1091,6 +1251,9 @@ def _personal_status_target(repo_name: str | None, configured_repo: str | None) 
 
 
 @pr_group.command("status")
+@click.option("--json", "json_fields", help="Select comma-separated PR fields for structured output.")
+@click.option("-q", "--jq", "jq_query", help="Filter selected JSON using a jq expression.")
+@click.option("-t", "--template", help="Format selected JSON using a template.")
 @click.option("-R", "--repo", "repo_name", help="Select another repository using the [HOST/]OWNER/REPO format.")
 @click.option("-c", "--conflict-status", is_flag=True, help="Read the GitCode conflict check for up to 20 open PRs.")
 @click.option("--page", type=click.IntRange(min=1), help="With -c, read only this page of open PRs (default: 1).")
@@ -1104,19 +1267,40 @@ def _personal_status_target(repo_name: str | None, configured_repo: str | None) 
 )
 @click.pass_context
 def pr_status(
-    ctx: click.Context, repo_name: str | None, conflict_status: bool, scopes: tuple[str, ...], page: int | None
+    ctx: click.Context,
+    repo_name: str | None,
+    conflict_status: bool,
+    scopes: tuple[str, ...],
+    page: int | None,
+    json_fields: str | None,
+    jq_query: str | None,
+    template: str | None,
 ) -> None:
     if len(scopes) > 1:
         raise click.UsageError("--scope may only be supplied once.")
+    scope = scopes[0] if scopes else None
+    fields = status_fields(json_fields, jq_query, template, scope, conflict_status, VIEW_FIELDS)
+
+    def show(data):
+        keys = list(data) if isinstance(data, dict) else fields
+        output_result(data, ",".join(keys), jq_query, template, default_formatter=safe_echo)
+
+    def select(item):
+        projected = summary(item)
+        projected.update(isDraft=projected["draft"], conflictCheck=item.get("conflict_check"))
+        return {key: projected.get(key) for key in fields}
+
     if page is not None and not conflict_status:
         raise click.UsageError("--page requires --conflict-status (-c).")
     app = ctx.obj["app"]
-    if scopes:
-        scope = scopes[0]
+    if scope is not None:
         if conflict_status:
             raise click.UsageError("--scope cannot be combined with --conflict-status.")
         target = _personal_status_target(repo_name, app.repo)
         canonical, rows = personal_status(app.token, scope, target)
+        if fields:
+            show([{key: getattr(row, key) for key in fields} for row in rows])
+            return
         where = f"in {canonical}" if canonical is not None else "across repositories"
         safe_echo(f"Open pull requests {where} (GitCode scope: {scope})")
         for row in rows:
@@ -1130,9 +1314,36 @@ def pr_status(
     if conflict_status and repo_name and app.repo and resolve_repo(app.repo) != (owner, repo):
         raise click.UsageError("The command and global --repo values disagree.")
     service = PullRequestService(app.client())
+    if fields and not conflict_status:
+        adapter = PullRequestAdapter(service, UserService(service.client))
+        current, authored, requested = adapter.status_groups(owner, repo, get_current_git_branch())
+        selected_collections(
+            service,
+            owner,
+            repo,
+            fields,
+            ([current] if current else []) + authored + requested,
+            _normalize_closing_issue,
+        )
+        show(
+            {
+                "currentBranch": select(current) if current else None,
+                "createdBy": [select(item) for item in authored],
+                "needsReview": [select(item) for item in requested],
+            }
+        )
+        return
     adapter = PullRequestAdapter(service)
     page_number = page or 1
     result = adapter.status(owner, repo, conflict_status=conflict_status, page=page_number)
+    if fields:
+        selected_collections(service, owner, repo, fields, result.items or [], _normalize_closing_issue)
+        show([select(item) for item in result.items or []])
+        return
+    _show_repository_status(owner, repo, result, conflict_status, page_number)
+
+
+def _show_repository_status(owner, repo, result, conflict_status, page_number):
     page_label = "first page" if page_number == 1 else f"page {page_number}"
     page_note = f"; {page_label} only, up to 20 PRs" if conflict_status else ""
     safe_echo(f"Open pull requests in {owner}/{repo}  ({result.message}{page_note})")
@@ -1291,10 +1502,14 @@ set_gc_help(
                 "comment",
                 "diff",
                 "edit",
+                "lock",
                 "merge",
                 "ready",
                 "reopen",
+                "revert",
                 "review",
+                "unlock",
+                "update-branch",
                 "update-plan",
                 "view",
             ],
@@ -1306,6 +1521,7 @@ set_gc_help(
         "gc pr view 123 --web",
     ],
     gc_arguments_help=[
+        "Use -R, --repo [HOST/]OWNER/REPO before or after the PR subcommand to select a repository.",
         "A pull request can be supplied as argument by number or by URL.",
         "If omitted on commands that support it, the current branch is used when possible.",
     ],
@@ -1314,40 +1530,28 @@ set_gc_help(
 pr_merge.short_help = "Merge a pull request"
 pr_merge.help = "Merge a pull request."
 pr_comment.short_help = "Add a comment to a pull request"
-pr_comment.help = "Add a comment to a pull request."
+pr_comment.help = "Add a comment to a pull request. Uploads require an explicit target and a new ordinary comment."
 pr_review.short_help = "Add a review to a pull request"
-pr_review.help = "Add a review to a pull request."
+pr_review.help = "Add a review to a pull request. Use --attach only with --comment and an explicit PR target."
 pr_reopen.short_help = "Reopen pull request"
 pr_reopen.help = "Reopen pull request."
 pr_edit.short_help = "Edit pull requests"
-pr_edit.help = "Edit pull requests."
+pr_edit.help = (
+    "Edit a PR. For uploads or board changes use a PR URL or a number with -R. "
+    "Files append to the existing description unless a replacement body is supplied. "
+    "Board changes run after PR edits, without rollback."
+)
 pr_list.short_help = "List pull requests in a repository"
-pr_list.help = "List pull requests in a repository."
+pr_list.help = (
+    "List pull requests in a repository. JSON uses GitCode numeric IDs. "
+    "Mergeable describes conflicts only; missing counts are null. Selecting files, changedFiles, "
+    "comments, linked issues or commits makes additional reads for up to 30 distinct PRs."
+)
 set_gc_help(
     pr_list,
     gc_usage="gc pr list [flags]",
     gc_aliases=["ls"],
-    gc_json_fields=[
-        "author",
-        "assignees",
-        "base",
-        "baseRefName",
-        "baseRefOid",
-        "body",
-        "createdAt",
-        "draft",
-        "head",
-        "headRefName",
-        "headRefOid",
-        "labels",
-        "mergedAt",
-        "milestone",
-        "number",
-        "state",
-        "title",
-        "updatedAt",
-        "url",
-    ],
+    gc_json_fields=VIEW_FIELDS,
     gc_examples=[
         'gc pr list --label "bug"',
         "gc pr list --author monalisa",
@@ -1356,36 +1560,17 @@ set_gc_help(
     ],
 )
 pr_view.short_help = "View a pull request"
-pr_view.help = "View a pull request."
-set_gc_help(
-    pr_view,
-    gc_json_fields=[
-        "author",
-        "assignees",
-        "base",
-        "baseRefName",
-        "baseRefOid",
-        "body",
-        "closingIssuesReferences",
-        "comments",
-        "createdAt",
-        "draft",
-        "head",
-        "headRefName",
-        "headRefOid",
-        "labels",
-        "mergedAt",
-        "milestone",
-        "number",
-        "state",
-        "title",
-        "updatedAt",
-        "url",
-    ],
+pr_view.help = (
+    "View a pull request. JSON uses GitCode numeric IDs. Mergeable describes conflicts only. "
+    "Selecting commits, files, comments, linked issues or missing line counts makes additional reads."
 )
+set_gc_help(pr_view, gc_json_fields=VIEW_FIELDS)
 pr_create.short_help = "Create a pull request"
-pr_create.help = "Create a pull request."
-set_gc_help(pr_create, gc_aliases=["new"], gc_json_fields=list(PR_FIELDS))
+pr_create.help = (
+    "Create a pull request. Uploads and board changes require -R. "
+    "Board titles are resolved before uploads; linking runs after creation. No automatic rollback."
+)
+set_gc_help(pr_create, gc_aliases=["new"], gc_json_fields=[*PR_FIELDS, "isDraft"])
 pr_close.short_help = "Close pull request"
 pr_close.help = "Close pull request."
 pr_diff.short_help = "View changes in a pull request"
@@ -1399,8 +1584,11 @@ pr_status.help = (
     "By default, show the first page of open pull requests in the repository. "
     "Use --scope for one authenticated GitCode queue: " + ", ".join(SCOPES) + ". "
     "With --scope, the view is account-wide even in a checkout unless you pass -R OWNER/REPO. "
-    "It is not the gh current-branch or grouped status view."
+    "With --json, show currentBranch (unique open head match on the first page), createdBy and needsReview "
+    "(first 100 open PRs per query, using GitCode reviewers). With --scope or -c, JSON is a flat list. "
+    "Personal --scope supports repository, title and number. Collection fields require at most 30 distinct PRs."
 )
+set_gc_help(pr_status, gc_json_fields=[*VIEW_FIELDS, "conflictCheck", "repository"])
 pr_audit.short_help = "Audit pull requests against merge-readiness rules"
 pr_audit.help = (
     "Audit open pull requests against the R1-R4 merge-readiness rules and print a concrete "

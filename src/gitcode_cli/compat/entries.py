@@ -1025,7 +1025,7 @@ ENTRIES: list[CompatEntry] = [
         "pr status",
         None,
         CompatStatus.IMPLEMENTED,
-        "Direct gc: repository-open PRs by default; explicit personal scopes, not gh status groups",
+        "Direct gc: repository-open text, bounded personal JSON groups, or explicit personal scopes",
         proxy_allowed=False,
     ),
     _e("pr checks", None, CompatStatus.IMPLEMENTED, "Separate v5 gates and exact-head v8 runs.", proxy_allowed=False),
@@ -1049,10 +1049,41 @@ ENTRIES: list[CompatEntry] = [
         )
     ],
     _e("pr checks", "--timeout", CompatStatus.IMPLEMENTED, gc_extension=True, proxy_allowed=False),
-    _e("pr lock", None, CompatStatus.NOT_IN_CLI),
-    _e("pr revert", None, CompatStatus.NOT_IN_CLI),
-    _e("pr unlock", None, CompatStatus.NOT_IN_CLI),
-    _e("pr update-branch", None, CompatStatus.NOT_IN_CLI),
+    *[
+        _e(command, flag, CompatStatus.UNSUPPORTED, unsupported_key=key, proxy_allowed=False)
+        for command, key, flags in (
+            ("pr lock", "PR_DISCUSSION_LOCK", (None, "-R/--repo", "-r/--reason")),
+            ("pr unlock", "PR_DISCUSSION_LOCK", (None, "-R/--repo")),
+            ("pr update-branch", "PR_UPDATE_REBASE", ("--rebase",)),
+        )
+        for flag in flags
+    ],
+    *[
+        _e(command, flag, CompatStatus.IMPLEMENTED, "Same repository only; explicit -R and number", proxy_allowed=False)
+        for command, flags in (
+            ("pr revert", (None, "-R/--repo", "-b/--body", "-F/--body-file", "-t/--title", "-d/--draft")),
+            ("pr update-branch", (None, "-R/--repo")),
+        )
+        for flag in flags
+    ],
+    _e(
+        "pr revert",
+        "--merge-commit",
+        CompatStatus.IMPLEMENTED,
+        "Required full SHA",
+        gc_extension=True,
+        proxy_allowed=False,
+    ),
+    *[
+        _e(
+            command,
+            "--attach",
+            CompatStatus.IMPLEMENTED,
+            "Explicit target; uploads append Markdown links",
+            proxy_allowed=False,
+        )
+        for command in ("pr create", "pr edit", "pr comment", "pr review")
+    ],
     # --- pr flags ---
     _e("pr list", "-R/--repo", CompatStatus.IMPLEMENTED),
     _e("pr list", "-s/--state", CompatStatus.IMPLEMENTED),
@@ -1068,7 +1099,7 @@ ENTRIES: list[CompatEntry] = [
     _e("pr list", "--json", CompatStatus.IMPLEMENTED),
     _e("pr list", "-q/--jq", CompatStatus.IMPLEMENTED),
     _e("pr list", "-t/--template", CompatStatus.IMPLEMENTED),
-    _e("pr list", "--app", CompatStatus.NOT_IN_CLI, "App filtering not implemented"),
+    _e("pr list", "--app", CompatStatus.UNSUPPORTED, unsupported_key="PR_LIST_APP", proxy_allowed=False),
     _e("pr view", "-R/--repo", CompatStatus.IMPLEMENTED),
     _e("pr view", "-w/--web", CompatStatus.IMPLEMENTED),
     _e("pr view", "-c/--comments", CompatStatus.IMPLEMENTED),
@@ -1110,9 +1141,11 @@ ENTRIES: list[CompatEntry] = [
         CompatStatus.IMPLEMENTED,
         "Treated as body template file (PR #91)",
     ),
-    _e("pr create", "-p/--project", CompatStatus.NOT_IN_CLI, "Project association not implemented"),
-    _e("pr create", "--recover", CompatStatus.NOT_IN_CLI, "Draft recovery not implemented"),
-    _e("pr create", "--no-maintainer-edit", CompatStatus.NOT_IN_CLI, "Maintainer-edit controls not implemented"),
+    _e(
+        "pr create", "-p/--project", CompatStatus.IMPLEMENTED, "Organization Kanban by exact title", proxy_allowed=False
+    ),
+    _e("pr create", "--recover", CompatStatus.IMPLEMENTED, "Read JSON title and body only", proxy_allowed=False),
+    _e("pr create", "--no-maintainer-edit", CompatStatus.UNSUPPORTED, unsupported_key="PR_MAINTAINER_EDIT"),
     _e("pr close", "-R/--repo", CompatStatus.IMPLEMENTED),
     _e("pr close", "-c/--comment", CompatStatus.IMPLEMENTED),
     _e("pr close", "-d/--delete-branch", CompatStatus.IMPLEMENTED),
@@ -1236,10 +1269,17 @@ ENTRIES: list[CompatEntry] = [
         "Currently unavailable in gc: no verified milestone-clearing API contract; rejects before any request",
         unsupported_key="PR_EDIT_REMOVE_MILESTONE",
     ),
-    _e("pr edit", "--add-project", CompatStatus.NOT_IN_CLI),
-    _e("pr edit", "--remove-project", CompatStatus.NOT_IN_CLI),
+    _e("pr edit", "--add-project", CompatStatus.IMPLEMENTED, "Organization Kanban by exact title", proxy_allowed=False),
+    _e(
+        "pr edit",
+        "--remove-project",
+        CompatStatus.IMPLEMENTED,
+        "Organization Kanban by exact title",
+        proxy_allowed=False,
+    ),
     _e("pr diff", "-R/--repo", CompatStatus.IMPLEMENTED),
-    _e("pr diff", "--color", CompatStatus.NOT_IN_CLI),
+    _e("pr diff", "--color", CompatStatus.IMPLEMENTED, "Diff text only", proxy_allowed=False),
+    _e("pr diff", "--allow-escape-sequences", CompatStatus.IMPLEMENTED, "Opt in to raw terminal controls"),
     _e(
         "pr diff",
         "-e/--exclude",
@@ -1259,7 +1299,7 @@ ENTRIES: list[CompatEntry] = [
         CompatStatus.IMPLEMENTED,
         "Returns the server's per-commit mail-format patch; rejects non-patch responses",
     ),
-    _e("pr diff", "-w/--web", CompatStatus.NOT_IN_CLI),
+    _e("pr diff", "-w/--web", CompatStatus.IMPLEMENTED),
     _e("pr checkout", "-R/--repo", CompatStatus.IMPLEMENTED),
     _e("pr checkout", "-b/--branch", CompatStatus.IMPLEMENTED),
     _e(
@@ -1274,7 +1314,8 @@ ENTRIES: list[CompatEntry] = [
         CompatStatus.IMPLEMENTED,
         "Resets a matching existing local branch to FETCH_HEAD; preserves unrelated-branch checks",
     ),
-    _e("pr checkout", "--recurse-submodules", CompatStatus.NOT_IN_CLI),
+    _e("pr checkout", "--recurse-submodules", CompatStatus.IMPLEMENTED),
+    _e("pr checkout", "--worktree", CompatStatus.IMPLEMENTED, "New worktree path only", proxy_allowed=False),
     _e("pr ready", "-R/--repo", CompatStatus.IMPLEMENTED),
     _e("pr ready", "--undo", CompatStatus.IMPLEMENTED),
     _e("pr status", "-R/--repo", CompatStatus.IMPLEMENTED),
@@ -1292,9 +1333,9 @@ ENTRIES: list[CompatEntry] = [
         gc_extension=True,
         proxy_allowed=False,
     ),
-    _e("pr status", "--json", CompatStatus.NOT_IN_CLI),
-    _e("pr status", "-q/--jq", CompatStatus.NOT_IN_CLI),
-    _e("pr status", "-t/--template", CompatStatus.NOT_IN_CLI),
+    _e("pr status", "--json", CompatStatus.IMPLEMENTED, "Bounded groups; --scope and -c return flat lists"),
+    _e("pr status", "-q/--jq", CompatStatus.IMPLEMENTED),
+    _e("pr status", "-t/--template", CompatStatus.IMPLEMENTED),
     # --- repo subcommands ---
     _e(
         "repo read-dir",

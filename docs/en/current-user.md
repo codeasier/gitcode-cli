@@ -7,7 +7,7 @@ The standalone value `@me` resolves through `GET /user` to the authenticated acc
 - `gc issue create --assignee @me`;
 - `gc issue edit --add-assignee @me` and `--remove-assignee @me`.
 
-Multiple aliases in one operation share one current-user lookup. Ordinary login values are passed through unchanged and do not trigger a lookup. This does not add repeated/comma-separated Issue assignee options or change the existing Issue assignment semantics. PR create/edit people operations retain their separate [role-aware behavior](pr-people.md).
+Multiple aliases in one operation share one current-user lookup. Ordinary login values are passed through unchanged and do not trigger a lookup. Issue create/edit assignee options accept repeated or comma-separated logins. PR create/edit people operations retain their separate [role-aware behavior](pr-people.md).
 
 An unavailable lookup, failed request, missing login, display-name-only response, or malformed login stops the operation before the Issue/PR request. The CLI does not send literal `@me`, silently remove a filter, retry a mutation, or substitute a display name. A PR list with `--limit 0` remains a no-request operation.
 

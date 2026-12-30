@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import click
 
+from .releases import RELEASE_CAPABILITIES
+
 CAPABILITY_MESSAGES = {
+    **RELEASE_CAPABILITIES,
     "ISSUE_CLOSE_REASON": (
         "gc currently does not support 'issue close --reason': no verified GitCode API contract for closing reasons. "
         "No request was sent; omit --reason to close without recording a reason."
@@ -47,7 +50,6 @@ CAPABILITY_MESSAGES = {
         "GitCode fork API always copies every branch from the upstream repository; "
         "--default-branch-only is not supported."
     ),
-    "REPO_FORK_NAME": "GitCode fork API does not support renaming the fork; --fork-name cannot be used.",
 }
 
 

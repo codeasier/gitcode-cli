@@ -51,9 +51,14 @@ class ReleaseService:
                 return
         raise APIError("Pagination limit reached; results are incomplete.")
 
-    def list(self, limit: int, direction: str, exclude_pre: bool) -> list[dict]:
+    def list(self, limit: int, direction: str, exclude_pre: bool, exclude_drafts: bool = False) -> list[dict]:
         rows = []
         for row in self._pages("releases", "tag_name", min(limit, 100), direction=direction):
+            if exclude_drafts:
+                if type(row.get("draft", False)) is not bool:
+                    raise APIError("Invalid draft flag; cannot filter releases.")
+                if row.get("draft") or row.get("release_status") == "draft":
+                    continue
             if exclude_pre:
                 if type(row.get("prerelease")) is not bool:
                     raise APIError("Missing prerelease flag; cannot filter releases.")
@@ -64,10 +69,36 @@ class ReleaseService:
                 break
         return rows
 
-    def require_tag(self, tag: str) -> None:
+    def find_tag(self, tag: str) -> dict | None:
         tag_segment(tag)
-        if not any(row["name"] == tag for row in self._pages("tags", "name", 100)):
+        return next((row for row in self._pages("tags", "name", 100) if row["name"] == tag), None)
+
+    def require_tag(self, tag: str) -> dict:
+        row = self.find_tag(tag)
+        if row is None:
             raise APIError("Tag not found; no release was created.")
+        return row
+
+    def commit(self, ref: str) -> dict:
+        row = self.client.get(f"{self.base}/commits/{tag_segment(ref)}")
+        if not isinstance(row, dict):
+            raise APIError("Invalid commit response.")
+        return row
+
+    def default_head(self) -> dict:
+        rows = self.client.get(f"{self.base}/commits", params={"page": 1, "per_page": 1})
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            raise APIError("Cannot determine the default branch head.")
+        return rows[0]
+
+    def history(self, head: str) -> list[dict]:
+        return list(self._pages("commits", "sha", 100, sha=head))
+
+    def compare(self, base: str, head: str) -> list[dict]:
+        data = self.client.get(f"{self.base}/compare/{tag_segment(base)}...{tag_segment(head)}")
+        if not isinstance(data, dict) or data.get("truncated", 0) != 0 or not isinstance(data.get("commits"), list):
+            raise APIError("Invalid or truncated GitCode comparison; no release was created.")
+        return data["commits"]
 
     def get(self, tag: str | None) -> dict:
         base = self.base + "/releases"

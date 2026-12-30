@@ -319,8 +319,8 @@ def test_json_verifies_one_blob_and_content_is_explicit(data, provider):
         ["--json", "path,"],
         ["--json", "size, size"],
         ["--json", "name", "--json", "path"],
-        ["--json", "path", "--jq", ".path"],
-        ["--json", "path", "--template", "{{.path}}"],
+        ["--jq", ".path"],
+        ["--template", "{{.path}}"],
     ],
 )
 def test_invalid_json_before_target_or_fetch(options, provider, monkeypatch):

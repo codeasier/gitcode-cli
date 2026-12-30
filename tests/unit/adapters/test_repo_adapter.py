@@ -314,12 +314,13 @@ class TestRepoAdapterWrite:
 
         assert service.mock_calls == [call.fork("owner", "repo", organization="my-org")]
 
-    def test_edit_sends_only_changed_fields(self, adapter, service):
+    def test_edit_preserves_required_display_name(self, adapter, service):
+        service.get.return_value = {"full_name": "owner/repo", "name": "Display"}
         service.update.return_value = {"full_name": "owner/repo"}
 
         adapter.edit_repo("owner", "repo", description="new", private=True)
 
-        service.update.assert_called_once_with("owner", "repo", description="new", private=True)
+        service.update.assert_called_once_with("owner", "repo", name="Display", description="new", private=True)
 
     def test_edit_rejects_empty_payload(self, adapter, service):
         with pytest.raises(Exception, match="must specify at least one field to edit"):

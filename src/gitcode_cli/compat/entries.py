@@ -866,13 +866,13 @@ ENTRIES: list[CompatEntry] = [
         "repo read-dir",
         None,
         CompatStatus.IMPLEMENTED,
-        "Direct CLI only: one non-recursive Tree page; explicit --ref required.",
+        "Direct CLI only: one Tree page by default; default branch lookup when --ref is omitted.",
         proxy_allowed=False,
     ),
     *[_e("repo read-dir", flag, CompatStatus.IMPLEMENTED, proxy_allowed=False) for flag in ("-R/--repo", "--ref")],
     *[
         _e("repo read-dir", flag, CompatStatus.IMPLEMENTED, gc_extension=True, proxy_allowed=False)
-        for flag in ("--page", "--per-page")
+        for flag in ("--page", "--per-page", "--all")
     ],
     _e(
         "repo read-dir",
@@ -881,7 +881,10 @@ ENTRIES: list[CompatEntry] = [
         "Direct CLI only: name, path, gitSHA and gitType by default; mode and modeOctal on request.",
         proxy_allowed=False,
     ),
-    *[_e("repo read-dir", flag, CompatStatus.NOT_IN_CLI, proxy_allowed=False) for flag in ("-q/--jq", "-t/--template")],
+    *[
+        _e("repo read-dir", flag, CompatStatus.IMPLEMENTED, proxy_allowed=False)
+        for flag in ("-q/--jq", "-t/--template")
+    ],
     _e(
         "repo read-file",
         None,
@@ -908,7 +911,7 @@ ENTRIES: list[CompatEntry] = [
         proxy_allowed=False,
     ),
     *[
-        _e("repo read-file", flag, CompatStatus.NOT_IN_CLI, proxy_allowed=False)
+        _e("repo read-file", flag, CompatStatus.IMPLEMENTED, proxy_allowed=False)
         for flag in ("--allow-escape-sequences", "-q/--jq", "-t/--template")
     ],
     _e("repo view", None, CompatStatus.IMPLEMENTED, "Repository positional or -R/origin resolution"),
@@ -928,14 +931,16 @@ ENTRIES: list[CompatEntry] = [
     _e(
         "repo archive",
         None,
-        CompatStatus.NOT_IN_CLI,
-        "Organization-scoped PUT with status=2 is documented; no validated write workflow is implemented",
+        CompatStatus.IMPLEMENTED,
+        "Organization repositories only; verifies status after PUT.",
+        proxy_allowed=False,
     ),
     _e(
         "repo unarchive",
         None,
-        CompatStatus.NOT_IN_CLI,
-        "The same organization-scoped PUT documents status=0; no validated restore workflow is implemented",
+        CompatStatus.IMPLEMENTED,
+        "Organization repositories only; verifies status after PUT.",
+        proxy_allowed=False,
     ),
     _e(
         "repo deploy-key",
@@ -955,8 +960,16 @@ ENTRIES: list[CompatEntry] = [
         for flag in ("-v/--view", "-u/--unset")
     ],
     _e("repo autolink", None, CompatStatus.NOT_IN_CLI),
-    _e("repo gitignore", None, CompatStatus.NOT_IN_CLI),
-    _e("repo license", None, CompatStatus.NOT_IN_CLI),
+    *[
+        _e(f"repo {action}", "-y/--yes", CompatStatus.IMPLEMENTED, proxy_allowed=False)
+        for action in ("archive", "unarchive")
+    ],
+    *[
+        _e(f"repo {group}{suffix}", None, CompatStatus.IMPLEMENTED, "Bundled subset only.", proxy_allowed=False)
+        for group in ("gitignore", "license")
+        for suffix in ("", " list", " view")
+    ],
+    _e("repo license view", "-w/--web", CompatStatus.IMPLEMENTED, proxy_allowed=False),
     # --- repo flags ---
     _e(
         "repo view",
@@ -969,7 +982,7 @@ ENTRIES: list[CompatEntry] = [
     _e("repo view", "--json", CompatStatus.IMPLEMENTED, "Includes stargazerCount from repository detail."),
     _e("repo view", "-q/--jq", CompatStatus.IMPLEMENTED),
     _e("repo view", "-t/--template", CompatStatus.IMPLEMENTED),
-    _e("repo view", "-b/--branch", CompatStatus.NOT_IN_CLI, "Per-branch README selection not implemented"),
+    _e("repo view", "-b/--branch", CompatStatus.IMPLEMENTED, "Select README or web branch"),
     _e("repo list", "-L/--limit", CompatStatus.IMPLEMENTED),
     _e("repo list", "--json", CompatStatus.IMPLEMENTED),
     _e("repo list", "-q/--jq", CompatStatus.IMPLEMENTED),
@@ -988,7 +1001,7 @@ ENTRIES: list[CompatEntry] = [
         )
         for flag in ("--archived", "--no-archived")
     ],
-    _e("repo list", "--topic", CompatStatus.NOT_IN_CLI, "GitCode v5 has no repository topics API"),
+    _e("repo list", "--topic", CompatStatus.IMPLEMENTED, "Client-side GitCode project label filter"),
     _e("repo create", "-d/--description", CompatStatus.IMPLEMENTED),
     _e("repo create", "--add-readme", CompatStatus.IMPLEMENTED, "Maps to auto_init"),
     _e("repo create", "--public", CompatStatus.IMPLEMENTED),
@@ -1000,22 +1013,23 @@ ENTRIES: list[CompatEntry] = [
         "GitCode repositories are either public or private",
         unsupported_key="REPO_CREATE_INTERNAL",
     ),
-    _e("repo create", "--homepage", CompatStatus.IMPLEMENTED, "The gh -h short flag is reserved for help in gc"),
+    _e("repo create", "-h/--homepage", CompatStatus.IMPLEMENTED),
+    _e("repo create", "--hash-algorithm", CompatStatus.IMPLEMENTED, "SHA-1 only", proxy_allowed=False),
     _e("repo create", "--disable-issues", CompatStatus.IMPLEMENTED, "Maps to has_issues=false"),
     _e("repo create", "--disable-wiki", CompatStatus.IMPLEMENTED, "Maps to has_wiki=false"),
     _e("repo create", "-g/--gitignore", CompatStatus.IMPLEMENTED, "Maps to gitignore_template"),
     _e("repo create", "-l/--license", CompatStatus.IMPLEMENTED, "Maps to license_template"),
     _e("repo create", "-c/--clone", CompatStatus.IMPLEMENTED),
-    _e("repo create", "-s/--source", CompatStatus.NOT_IN_CLI, "Local-repository push flows not implemented"),
-    _e("repo create", "--push", CompatStatus.NOT_IN_CLI, "Local-repository push flows not implemented"),
-    _e("repo create", "-r/--remote", CompatStatus.NOT_IN_CLI, "Depends on --source, which is not implemented"),
+    _e("repo create", "-s/--source", CompatStatus.IMPLEMENTED, "Local Git root", proxy_allowed=False),
+    _e("repo create", "--push", CompatStatus.IMPLEMENTED, "Current branch or bare mirror", proxy_allowed=False),
+    _e("repo create", "-r/--remote", CompatStatus.IMPLEMENTED, "Requires --source", proxy_allowed=False),
     _e("repo create", "-t/--team", CompatStatus.NOT_IN_CLI, "Team access grants have no GitCode v5 equivalent"),
-    _e("repo create", "-p/--template", CompatStatus.NOT_IN_CLI, "Template repositories have no GitCode v5 equivalent"),
+    _e("repo create", "-p/--template", CompatStatus.IMPLEMENTED, "GitCode project_template", proxy_allowed=False),
     _e(
         "repo create",
         "--include-all-branches",
         CompatStatus.NOT_IN_CLI,
-        "Template repositories have no GitCode v5 equivalent",
+        "GitCode project_template has no branch selector",
     ),
     _e(
         "repo clone",
@@ -1043,9 +1057,9 @@ ENTRIES: list[CompatEntry] = [
     _e(
         "repo fork",
         "--fork-name",
-        CompatStatus.UNSUPPORTED,
-        "GitCode fork API cannot rename the fork during creation",
-        unsupported_key="REPO_FORK_NAME",
+        CompatStatus.IMPLEMENTED,
+        "Set name and path and verify the response.",
+        proxy_allowed=False,
     ),
     _e(
         "repo fork",
@@ -1054,8 +1068,8 @@ ENTRIES: list[CompatEntry] = [
         "GitCode forks always copy every branch",
         unsupported_key="REPO_FORK_DEFAULT_BRANCH_ONLY",
     ),
-    _e("repo fork", "--remote", CompatStatus.NOT_IN_CLI, "Local remote rewiring not implemented"),
-    _e("repo fork", "--remote-name", CompatStatus.NOT_IN_CLI, "Local remote rewiring not implemented"),
+    _e("repo fork", "--remote", CompatStatus.IMPLEMENTED, "Explicit opt-in", proxy_allowed=False),
+    _e("repo fork", "--remote-name", CompatStatus.IMPLEMENTED, "Implies --remote", proxy_allowed=False),
     _e(
         "repo edit",
         "-R/--repo",
@@ -1064,28 +1078,28 @@ ENTRIES: list[CompatEntry] = [
         gc_extension=True,
     ),
     _e("repo edit", "-d/--description", CompatStatus.IMPLEMENTED),
-    _e("repo edit", "--homepage", CompatStatus.IMPLEMENTED, "The gh -h short flag is reserved for help in gc"),
+    _e("repo edit", "-h/--homepage", CompatStatus.IMPLEMENTED),
     _e("repo edit", "--default-branch", CompatStatus.IMPLEMENTED),
     _e(
         "repo edit", "--visibility", CompatStatus.IMPLEMENTED, "public/private only; GitCode has no internal visibility"
     ),
-    _e("repo edit", "--enable-issues", CompatStatus.IMPLEMENTED, "Pairs with --disable-issues via has_issues"),
+    _e("repo edit", "--enable-issues", CompatStatus.IMPLEMENTED, "Maps to module has_issue"),
     _e("repo edit", "--enable-wiki", CompatStatus.IMPLEMENTED, "Pairs with --disable-wiki via has_wiki"),
-    _e("repo edit", "--add-topic", CompatStatus.NOT_IN_CLI, "GitCode v5 has no repository topics API"),
-    _e("repo edit", "--remove-topic", CompatStatus.NOT_IN_CLI, "GitCode v5 has no repository topics API"),
-    _e("repo edit", "--accept-visibility-change-consequences", CompatStatus.NOT_IN_CLI),
-    _e("repo edit", "--allow-forking", CompatStatus.NOT_IN_CLI),
+    _e("repo edit", "--add-topic", CompatStatus.IMPLEMENTED, "Read-modify-write project labels"),
+    _e("repo edit", "--remove-topic", CompatStatus.IMPLEMENTED, "Read-modify-write project labels"),
+    _e("repo edit", "--accept-visibility-change-consequences", CompatStatus.IMPLEMENTED),
+    _e("repo edit", "--allow-forking", CompatStatus.IMPLEMENTED),
     _e("repo edit", "--allow-update-branch", CompatStatus.NOT_IN_CLI),
-    _e("repo edit", "--delete-branch-on-merge", CompatStatus.NOT_IN_CLI),
+    _e("repo edit", "--delete-branch-on-merge", CompatStatus.IMPLEMENTED),
     _e("repo edit", "--enable-advanced-security", CompatStatus.NOT_IN_CLI),
     _e("repo edit", "--enable-auto-merge", CompatStatus.NOT_IN_CLI),
-    _e("repo edit", "--enable-discussions", CompatStatus.NOT_IN_CLI),
+    _e("repo edit", "--enable-discussions", CompatStatus.IMPLEMENTED),
     _e("repo edit", "--enable-merge-commit", CompatStatus.NOT_IN_CLI),
     _e("repo edit", "--enable-projects", CompatStatus.NOT_IN_CLI),
     _e("repo edit", "--enable-rebase-merge", CompatStatus.NOT_IN_CLI),
     _e("repo edit", "--enable-secret-scanning", CompatStatus.NOT_IN_CLI),
     _e("repo edit", "--enable-secret-scanning-push-protection", CompatStatus.NOT_IN_CLI),
-    _e("repo edit", "--enable-squash-merge", CompatStatus.NOT_IN_CLI),
+    _e("repo edit", "--enable-squash-merge", CompatStatus.IMPLEMENTED),
     _e("repo edit", "--squash-merge-commit-message", CompatStatus.NOT_IN_CLI),
     _e("repo edit", "--template", CompatStatus.NOT_IN_CLI),
     _e("repo rename", "-R/--repo", CompatStatus.IMPLEMENTED),
@@ -1098,6 +1112,7 @@ ENTRIES: list[CompatEntry] = [
         gc_extension=True,
     ),
     _e("repo delete", "--yes", CompatStatus.IMPLEMENTED),
+    _e("repo delete", "--accept-cascading-deletion-of-private-forks", CompatStatus.NOT_IN_CLI),
     _e(
         "repo sync",
         "-R/--repo",
@@ -1107,7 +1122,7 @@ ENTRIES: list[CompatEntry] = [
     ),
     _e("repo sync", "-b/--branch", CompatStatus.IMPLEMENTED, "Select one branch for GitCode fork sync"),
     _e("repo sync", "--force", CompatStatus.NOT_IN_CLI, "GitCode fork sync has no force mode"),
-    _e("repo sync", "-s/--source", CompatStatus.NOT_IN_CLI, "GitCode fork sync always uses the upstream parent"),
+    _e("repo sync", "-s/--source", CompatStatus.IMPLEMENTED, "Only the verified upstream parent is supported"),
     # --- release subcommands and flags (GitCode semantics are direct-only) ---
     _e(
         "release check-digest",
@@ -1161,24 +1176,35 @@ ENTRIES: list[CompatEntry] = [
         "Deletes one observed attachment ID; never the tag.",
         proxy_allowed=False,
     ),
-    _e(
-        "release delete",
-        None,
-        CompatStatus.NOT_IN_CLI,
-        "No standalone release deletion API; does not delete the tag as a workaround.",
-    ),
-    _e(
-        "release verify",
-        None,
-        CompatStatus.NOT_IN_CLI,
-        "GitHub release attestations have no verified GitCode equivalent.",
-    ),
-    _e(
-        "release verify-asset",
-        None,
-        CompatStatus.NOT_IN_CLI,
-        "The download integrity check is not a publisher attestation.",
-    ),
+    *[
+        _e(command, flag, CompatStatus.UNSUPPORTED, note, unsupported_key=key, proxy_allowed=False)
+        for command, key, note, flags in (
+            (
+                "release delete",
+                "RELEASE_DELETE",
+                "No standalone deletion API; never deletes a tag as a workaround.",
+                (None, "-R/--repo", "--cleanup-tag", "-y/--yes"),
+            ),
+            (
+                "release verify",
+                "RELEASE_VERIFY",
+                "No signed GitCode release attestations.",
+                (None, "-R/--repo", "--format", "-q/--jq", "-t/--template"),
+            ),
+            (
+                "release verify-asset",
+                "RELEASE_VERIFY_ASSET",
+                "No signed asset attestations; check-digest compares checksums only.",
+                (None, "-R/--repo", "--format", "-q/--jq", "-t/--template"),
+            ),
+            ("release create", "RELEASE_DRAFT", "GitCode publishes immediately.", ("-d/--draft",)),
+            ("release edit", "RELEASE_DRAFT", "No draft releases.", ("--draft",)),
+            ("release create", "RELEASE_DISCUSSION", "No release discussions.", ("--discussion-category",)),
+            ("release edit", "RELEASE_DISCUSSION", "No release discussions.", ("--discussion-category",)),
+            ("release edit", "RELEASE_RETAG", "Cannot change a published tag or target.", ("--tag", "--target")),
+        )
+        for flag in flags
+    ],
     _e("release list", "-R/--repo", CompatStatus.IMPLEMENTED, proxy_allowed=False),
     _e("release list", "--exclude-pre-releases", CompatStatus.IMPLEMENTED, proxy_allowed=False),
     _e("release list", "-q/--jq", CompatStatus.IMPLEMENTED, proxy_allowed=False),
@@ -1216,32 +1242,29 @@ ENTRIES: list[CompatEntry] = [
     _e("release download", "--skip-existing", CompatStatus.IMPLEMENTED, proxy_allowed=False),
     _e("release delete-asset", "-R/--repo", CompatStatus.IMPLEMENTED, proxy_allowed=False),
     _e("release delete-asset", "-y/--yes", CompatStatus.IMPLEMENTED, proxy_allowed=False),
-    _e("release create", "--discussion-category", CompatStatus.NOT_IN_CLI, "Not supported by the GitCode release API."),
-    _e("release create", "-d/--draft", CompatStatus.NOT_IN_CLI, "Creating a GitCode release publishes it immediately."),
-    _e("release create", "--fail-on-no-commits", CompatStatus.NOT_IN_CLI, "Not implemented."),
-    _e("release create", "--generate-notes", CompatStatus.NOT_IN_CLI, "No verified GitCode generator."),
-    _e("release create", "--notes-from-tag", CompatStatus.NOT_IN_CLI, "Automatic note extraction is not implemented."),
-    _e("release create", "--notes-start-tag", CompatStatus.NOT_IN_CLI, "Generated notes are not implemented."),
-    _e("release list", "--exclude-drafts", CompatStatus.NOT_IN_CLI, "No documented draft release state."),
-    _e("release edit", "--discussion-category", CompatStatus.NOT_IN_CLI, "Not supported by the GitCode release API."),
-    _e("release edit", "--draft", CompatStatus.NOT_IN_CLI, "No documented draft release state."),
+    _e("release create", "--fail-on-no-commits", CompatStatus.IMPLEMENTED, proxy_allowed=False),
     _e(
-        "release edit",
-        "--tag",
-        CompatStatus.NOT_IN_CLI,
-        "GitCode cannot retag an existing release through this operation.",
+        "release create",
+        "--generate-notes",
+        CompatStatus.IMPLEMENTED,
+        "Uses GitCode commit summaries and the tag as default title; no GitHub PR categorization.",
+        proxy_allowed=False,
     ),
     _e(
-        "release edit",
-        "--target",
-        CompatStatus.NOT_IN_CLI,
-        "GitCode cannot change the tag target through this operation.",
+        "release create",
+        "--notes-from-tag",
+        CompatStatus.IMPLEMENTED,
+        "Remote annotation or tagged commit message.",
+        proxy_allowed=False,
     ),
-    _e("release edit", "--verify-tag", CompatStatus.NOT_IN_CLI, "Edit already requires the existing tagged release."),
+    _e("release create", "--notes-start-tag", CompatStatus.IMPLEMENTED, proxy_allowed=False),
+    _e("release list", "--exclude-drafts", CompatStatus.IMPLEMENTED, proxy_allowed=False),
+    _e("release edit", "--verify-tag", CompatStatus.IMPLEMENTED, proxy_allowed=False),
     _e(
         "release download",
         "--allow-escape-sequences",
-        CompatStatus.NOT_IN_CLI,
-        "Raw release output to a terminal is always refused.",
+        CompatStatus.IMPLEMENTED,
+        "Redirected stdout only; raw terminal output is always refused.",
+        proxy_allowed=False,
     ),
 ]

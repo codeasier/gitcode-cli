@@ -7,6 +7,8 @@ cannot be identified, specify `--branch` explicitly. gc never omits the branch
 from a CLI synchronization request: [GitCode documents that doing so updates
 all branches](https://docs.gitcode.com/en/docs/apis/put-api-v-5-repos-owner-repo-sync-repo/).
 
+`--source OWNER/PARENT` requires the fork's existing parent to match. It cannot redirect synchronization to another source.
+
 Before sending the write, gc reads the destination's
 [repository metadata](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo/).
 It accepts only a boolean or exact integer 0/1 for `fork`. A non-fork or

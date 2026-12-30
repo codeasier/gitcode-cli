@@ -648,11 +648,7 @@ def test_repo_homepage_value_does_not_override_the_actual_gitcode_repository(mon
     monkeypatch.setattr("gitcode_cli.gh_proxy._origin_host", lambda: None)
     args = ["repo", "edit", flag, "https://github.com/o/site", "https://gitcode.com/o/repo.with.dot.git"]
     assert select_target(args, {}) == "gitcode"
-    if flag == "-h":
-        with pytest.raises(ProxyError, match="Use --homepage"):
-            validate_gitcode_command(args)
-    else:
-        validate_gitcode_command(args)
+    validate_gitcode_command(args)
 
 
 @pytest.mark.parametrize("command", ["edit", "create"])

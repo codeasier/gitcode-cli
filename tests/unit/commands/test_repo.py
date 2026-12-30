@@ -242,8 +242,8 @@ class TestRepoView:
             ({"archived": "false"}, None),
             ({"status": "关闭", "archived": 1}, None),
             ({"status": "future", "archived": True}, None),
-            ({"status": "start"}, None),
-            ({"status": "close"}, None),
+            ({"status": "start"}, False),
+            ({"status": "close"}, True),
         ],
     )
     def test_view_archive_state_requires_unambiguous_evidence(self, runner, mock_client, payload, expected):
@@ -499,10 +499,10 @@ class TestRepoClone:
             (["o/r", "--no-upstream", "--", "-u", "git-upload-pack"], ["-u", "git-upload-pack"]),
             (["--no-upstream", "o/r", "--", "--", "-dest"], ["--", "-dest"]),
             (["o/r", "--", "--no-upstream"], ["--no-upstream"]),
-            (["o/r", "-u", "git-upload-pack"], ["-u", "git-upload-pack"]),
+            (["o/r", "--", "-u", "git-upload-pack"], ["-u", "git-upload-pack"]),
         ],
     )
-    def test_direct_clone_keeps_the_gc_and_native_option_boundary(self, runner, args, extra):
+    def test_direct_clone_keeps_the_gc_and_native_option_boundary(self, runner, args, extra, mock_client):
         with patch("gitcode_cli.commands.repo.subprocess.call", return_value=0) as call:
             result = runner.invoke(main, ["repo", "clone", *args])
         assert result.exit_code == 0
@@ -643,11 +643,13 @@ class TestRepoFork:
         assert f"Created fork {org}/repo" in result.output
         git.assert_called_once_with(["git", "clone", f"https://gitcode.com/{org}/repo.git"])
 
-    def test_fork_name_is_unsupported(self, runner, mock_client):
+    def test_fork_name_sets_name_and_path(self, runner, mock_client):
+        mock_client.post.return_value = {"full_name": "me/new-name"}
         result = runner.invoke(main, ["repo", "fork", "owner/repo", "--fork-name", "new-name"])
-        assert result.exit_code != 0
-        assert "GitCode fork API does not support renaming the fork" in result.output
-        mock_client.post.assert_not_called()
+        assert result.exit_code == 0
+        mock_client.post.assert_called_once_with(
+            "/repos/owner/repo/forks", json={"name": "new-name", "path": "new-name"}
+        )
 
     def test_default_branch_only_is_unsupported(self, runner, mock_client):
         result = runner.invoke(main, ["repo", "fork", "owner/repo", "--default-branch-only"])
@@ -670,13 +672,16 @@ class TestRepoFork:
 
 class TestRepoEdit:
     def test_edits_description(self, runner, mock_client, mock_repo):
+        mock_client.get.return_value = {"full_name": "owner/repo", "name": "Display"}
         result = runner.invoke(main, ["repo", "edit", "-d", "new desc"])
 
         assert result.exit_code == 0
         assert "Edited repository owner/repo" in result.output
-        assert mock_client.patch.call_args.kwargs["json"] == {"description": "new desc"}
+        assert mock_client.patch.call_args.kwargs["json"] == {"name": "Display", "description": "new desc"}
 
     def test_edits_all_supported_fields(self, runner, mock_client, mock_repo):
+        mock_client.get.return_value = {"full_name": "other/repo", "name": "Display"}
+        mock_client.put.return_value = {"code": 1}
         result = runner.invoke(
             main,
             [
@@ -689,6 +694,7 @@ class TestRepoEdit:
                 "trunk",
                 "--visibility",
                 "private",
+                "--accept-visibility-change-consequences",
                 "--disable-issues",
                 "--enable-wiki",
             ],
@@ -697,12 +703,14 @@ class TestRepoEdit:
         assert result.exit_code == 0
         assert mock_client.patch.call_args_list[0].args[0] == "/repos/other/repo"
         assert mock_client.patch.call_args.kwargs["json"] == {
+            "name": "Display",
             "homepage": "https://example.com",
             "default_branch": "trunk",
             "private": True,
-            "has_issues": False,
-            "has_wiki": True,
         }
+        mock_client.put.assert_called_once_with(
+            "/repos/other/repo/module/setting", json={"has_issue": False, "has_wiki": True}
+        )
 
     def test_requires_at_least_one_field(self, runner, mock_client, mock_repo):
         result = runner.invoke(main, ["repo", "edit"])

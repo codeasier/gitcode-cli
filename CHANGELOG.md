@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-30
+
+本次发布以官方 gh 2.108.0 为基准补齐命令面与参数面：可见命令路径 84 → 170、逐命令统计的匹配参数 360 → 816（其中 727 项登记为已实现），146 个叶命令中 130 个已实现或提供受限替代；新增隔离式 CLI OAuth 登录、gh 风格模板与 JSON 投影、有界搜索与社区命令、Actions 证据与构件提取、Issue/PR 扩展操作以及本地工具命令组。本次发布没有移除任何命令或参数，依赖与 Python 版本要求不变。
+
+### Added
+
+- 输出层按 `--json` 请求的字段先投影再交给 `--jq` 并保留字段顺序；`--template` 改用 gh 风格的 Go text/template JSON 子集（`range`/`with`/`if-else`、变量绑定、`printf`、`index`、`len`、`pluck`/`join`、`tablerow`、颜色与链接等）；应用上下文不再在其表示中包含令牌 ([#278](https://github.com/codeasier/gitcode-cli/pull/278))
+- 新增显式 gitcode.com 账号选择与浏览器辅助的 PAT 替换、`gc auth refresh`、`gc auth setup-git`（仅在显式调用时改写全局 Git 配置）、本地偏好设置 `gc config get/list/set/clear-cache`、类型化 REST 字段与 JSON 输入、私有 GET 缓存与清除、`gc help` 主题、`gc licenses` 与 shell 补全 ([#279](https://github.com/codeasier/gitcode-cli/pull/279), [#253](https://github.com/codeasier/gitcode-cli/pull/253))
+- 仓库与 Release 新增创建/派生/设置/归档流程、模板、选定 JSON 字段、Release 准备与附件处理；`repo clone --upstream-remote-name` 显式验证父仓；`repo view` 暴露 `stargazerCount` ([#280](https://github.com/codeasier/gitcode-cli/pull/280), [#277](https://github.com/codeasier/gitcode-cli/pull/277), [#242](https://github.com/codeasier/gitcode-cli/pull/242))
+- 新增默认分支的代码与提交搜索（限单仓库、结果有界）、`gc status`、`gc browse`、任务标签与讨论更新，以及索引结果的更多过滤 ([#281](https://github.com/codeasier/gitcode-cli/pull/281))
+- Actions 新增原生 run 与 step 投影、有界过滤器、watch 与 check 模式与已校验构件提取；`run view` 暴露原生 status；`workflow view --yaml --ref` 支持固定的完整提交 SHA ([#282](https://github.com/codeasier/gitcode-cli/pull/282), [#246](https://github.com/codeasier/gitcode-cli/pull/246), [#275](https://github.com/codeasier/gitcode-cli/pull/275))
+- Issue 新增开发分支、恢复草稿、mention 过滤、文件附件、同组织看板关联（`gc project`）与 `gc issue related-prs`；`issue view` 暴露 `closed` ([#283](https://github.com/codeasier/gitcode-cli/pull/283), [#274](https://github.com/codeasier/gitcode-cli/pull/274), [#243](https://github.com/codeasier/gitcode-cli/pull/243))
+- PR 新增 review 与编辑选项、附件、看板链接、更丰富的投影、checkout 与 worktree 处理、`pr checkout` 的 `co` 别名，以及本地 PR 轮询预设（`gc event`） ([#284](https://github.com/codeasier/gitcode-cli/pull/284))
+- 新增本地工具命令组：`gc alias`（展开参数但不经过 shell）、`gc extension`/`gc ext`/`gc extensions`（下载的扩展脚本只是审阅副本）、`gc skill`、`gc ssh-key`、`gc ruleset`（映射到分支保护）与 `gc preview` ([#285](https://github.com/codeasier/gitcode-cli/pull/285))
+- 新增隔离式 CLI OAuth 登录：浏览器配对、回调与同意、broker start/redeem、原生 HTTPS 客户端、fail-closed 凭据存储、终端编排与独立 broker 服务入口；Windows 凭据库只保存显式账号选择元数据 ([#255](https://github.com/codeasier/gitcode-cli/pull/255), [#258](https://github.com/codeasier/gitcode-cli/pull/258), [#259](https://github.com/codeasier/gitcode-cli/pull/259), [#260](https://github.com/codeasier/gitcode-cli/pull/260), [#261](https://github.com/codeasier/gitcode-cli/pull/261), [#262](https://github.com/codeasier/gitcode-cli/pull/262), [#263](https://github.com/codeasier/gitcode-cli/pull/263), [#264](https://github.com/codeasier/gitcode-cli/pull/264), [#265](https://github.com/codeasier/gitcode-cli/pull/265), [#267](https://github.com/codeasier/gitcode-cli/pull/267), [#268](https://github.com/codeasier/gitcode-cli/pull/268))
+- 新增可复现的原生 gh 参考采集与差异清单（保留 2.89.0 夹具），校验公开解析器、可见别名、取值元数、JSON 字段名与登记分类，并新增 `docs/gh-2.108.0.md` ([#286](https://github.com/codeasier/gitcode-cli/pull/286))
+
+### Changed
+
+- `--json ... --jq` 的字符串结果不再加引号，并逐个流式输出；独立 `-q` 仍返回单个 JSON 文档 ([#278](https://github.com/codeasier/gitcode-cli/pull/278))
+- `--json` 在输出被重定向时改为单行 JSON，终端仍输出缩进格式 ([#278](https://github.com/codeasier/gitcode-cli/pull/278))
+- `--template` 仅对简单字段替换保留 gc 的逐行隐式迭代与行尾换行；其他模板按显式换行（如 `println`）渲染，不再自动追加换行 ([#278](https://github.com/codeasier/gitcode-cli/pull/278))
+- 语法错误、未知函数、越界索引与非法 `printf` 的模板现在以 `template error` 非零退出，不再把无法识别的动作原样输出 ([#278](https://github.com/codeasier/gitcode-cli/pull/278))
+- `--jq` 与 `--template` 同时给出时报错，不再只取其一；`--jq` 的安装提示改为 `pip install jq` ([#278](https://github.com/codeasier/gitcode-cli/pull/278))
+- `pr status` 对重复或矛盾的个人范围选择器在发请求前失败关闭 ([#244](https://github.com/codeasier/gitcode-cli/pull/244), [#276](https://github.com/codeasier/gitcode-cli/pull/276))
+- `pr diff --exclude` 支持用反斜杠转义 `*`、`?`、`[`、`]`，仍拒绝字符类、逗号与双引号 ([#247](https://github.com/codeasier/gitcode-cli/pull/247))
+- `repo clone` 的上游父仓验证改为显式 `--upstream-remote-name`，`-u` 保留给原生 Git upload-pack ([#277](https://github.com/codeasier/gitcode-cli/pull/277))
+- 私有 CA 信任只作用于单个显式 OAuth broker ([#270](https://github.com/codeasier/gitcode-cli/pull/270))
+
+### Fixed
+
+- Release 在已观测的小写元数据中保留附件 ([#257](https://github.com/codeasier/gitcode-cli/pull/257))
+- 固定 GitCode OAuth 身份请求的边界，并在首次写入凭据库前绑定预期登录名 ([#266](https://github.com/codeasier/gitcode-cli/pull/266), [#269](https://github.com/codeasier/gitcode-cli/pull/269))
+
 ## [0.2.0] - 2026-11-26
 
 本次发布大幅扩展直连 GitCode 的命令面，新增 `gc api`、`gc release`、Actions 查看与运行、全站搜索、任务标签、组织与讨论、仓库文件/目录读取等命令，并补齐多项 `gh` 兼容参数与结构化 JSON 投影；同时收紧写操作的目标校验、附件完整性检查和代理/鉴权失败路径。

@@ -210,7 +210,11 @@ def _add_repo_selector(group: click.Group) -> None:
     )
 
 
-for _group in (discussion_group,):
+for _group in (
+    run,
+    workflow,
+    discussion_group,
+):
     _add_repo_selector(_group)
 if isinstance(_artifact := issue_group.commands.get("artifact"), click.Group):
     _add_repo_selector(_artifact)

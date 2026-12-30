@@ -31,6 +31,8 @@ def watch_run(
     interval: int,
     timeout: int,
     progress: Callable[[str], None],
+    *,
+    compact_progress: Callable[[dict], None] | None = None,
 ) -> dict:
     """Use one GET at a time. A late/stalled synchronous read cannot extend the CLI deadline."""
     if not 1 <= interval <= MAX_INTERVAL or not 1 <= timeout <= MAX_TIMEOUT:
@@ -51,7 +53,11 @@ def watch_run(
                     # flag. An admitted read may still be scheduled or in flight on exit.
                     if stopped.is_set():
                         return
-                    row = service.pin(run_id, attempt, commit)
+                    row = (
+                        service.compact_run(run_id, attempt, commit)
+                        if compact_progress
+                        else service.pin(run_id, attempt, commit)
+                    )
                     _remaining(deadline)
                     attempt, commit = row["attempt"], row["head_sha"]
                     status = row.get("status")
@@ -59,12 +65,16 @@ def watch_run(
                         raise APIError("Missing or unrecognized GitCode run status; watch stopped.")
                     if stopped.is_set():
                         return
-                    observation = {key: row[key] for key in ("workflow_run_id", "head_sha", "attempt", "status")}
+                    observation = (
+                        row
+                        if compact_progress
+                        else {key: row[key] for key in ("workflow_run_id", "head_sha", "attempt", "status")}
+                    )
                     if status in TERMINAL:
                         break
-                    if status != previous:
+                    if observation != previous:
                         events.put(observation)
-                    previous = status
+                    previous = observation
                     if stopped.wait(min(interval, _remaining(deadline))):
                         return
             # Successful observations are final only after the transport closes.
@@ -87,6 +97,9 @@ def watch_run(
             status = event["status"]
             if status in TERMINAL:
                 return event
-            progress(status)
+            if compact_progress:
+                compact_progress(event)
+            else:
+                progress(status)
     finally:
         stopped.set()

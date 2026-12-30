@@ -124,6 +124,154 @@ def fetch(invoke, output, *args):
     )
 
 
+def _extract(invoke, output, *args):
+    return invoke("download", "run-1", "-a1", "--commit", COMMIT, "-D", str(output), *args)
+
+
+def _archive_routes(routes, monkeypatch, content, **changes):
+    item = {**ARTIFACT, "size_bytes": len(content), "digest": hashlib.sha256(content).hexdigest(), **changes}
+    routes[BASE + "/runs/run-1/artifacts"] = lambda: httpx.Response(200, json={"total_count": 1, "artifacts": [item]})
+    routes[BASE + "/artifacts/artifact-77"] = lambda: httpx.Response(200, json=item)
+    monkeypatch.setattr(binary, "_open", lambda _: Blob(content))
+
+
+@pytest.mark.parametrize("args", [(), ("-p", "build-*"), ("-n", "build-package", "-n", "docs")])
+def test_batch_download_verified_archives(harness, tmp_path, monkeypatch, args):
+    invoke, _, routes = harness
+    other = {**ARTIFACT, "id": "docs-11", "name": "docs"}
+    routes[BASE + "/runs/run-1/artifacts"] = lambda: httpx.Response(
+        200, json={"total_count": 2, "artifacts": [ARTIFACT, other]}
+    )
+    routes[BASE + "/artifacts/docs-11"] = lambda: httpx.Response(200, json=other)
+    routes[BASE + "/artifacts/docs-11/zip"] = lambda: httpx.Response(302, headers={"Location": SIGNED})
+    monkeypatch.setattr(binary, "_open", lambda _: Blob())
+    target = tmp_path / "batch"
+    result = _extract(invoke, target, *args)
+    assert result.exit_code == 0, result.exception
+    assert (target / "build-package/build.txt").read_bytes() == b"fixture"
+    assert (target / "docs/build.txt").exists() == ("-p" not in args)
+    assert SIGNATURE not in result.output and TOKEN not in result.output
+
+
+def test_extract_single_name_directly_and_refuse_overwrite(harness, tmp_path, monkeypatch):
+    invoke, requests, routes = harness
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("nested/", b"")
+        archive.writestr("nested/a", b"hello")
+        archive.writestr("nested/b", b"world")
+    _archive_routes(routes, monkeypatch, data.getvalue())
+    target = tmp_path / "one"
+    result = _extract(invoke, target, "-n", ARTIFACT["name"])
+    assert result.exit_code == 0, result.exception
+    assert (target / "nested/a").read_bytes() == b"hello"
+    assert (target / "nested/b").stat().st_mode & 0o777 == 0o600
+    before = len(requests)
+    assert isinstance(_extract(invoke, target).exception, APIError)
+    assert len(requests) == before
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["../outside", "a/../../outside", "/abs", "C:/dir", "a\\b", "a//b", ".git/config", "./x", "x.", "hidden\nname"],
+)
+def test_extract_rejects_unsafe_paths(harness, tmp_path, monkeypatch, path):
+    invoke, _, routes = harness
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("safe", b"ok")
+        archive.writestr(path, b"unsafe")
+    _archive_routes(routes, monkeypatch, data.getvalue())
+    target = tmp_path / "batch"
+    result = _extract(invoke, target)
+    assert isinstance(result.exception, APIError)
+    assert not target.exists() and not (tmp_path / "outside").exists()
+
+
+@pytest.mark.parametrize("mode", ["link", "device", "case", "parent-file", "corrupt", "oversize", "name"])
+def test_extract_rejects_special_files_conflicts_and_rolls_back(harness, tmp_path, monkeypatch, mode):
+    from gitcode_cli.services import actions_extract  # noqa: PLC0415
+
+    invoke, _, routes = harness
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("nested/a", b"first")
+        if mode in {"link", "device"}:
+            member = zipfile.ZipInfo("bad")
+            member.external_attr = (0o120777 if mode == "link" else 0o060000) << 16
+            archive.writestr(member, b"../outside")
+        else:
+            archive.writestr({"case": "nested/A", "parent-file": "nested/a/b"}.get(mode, "b"), b"lastfile")
+    raw = data.getvalue()
+    if mode == "corrupt":
+        raw = raw.replace(b"lastfile", b"xxxxfile")
+    if mode == "oversize":
+        monkeypatch.setattr(actions_extract, "MAX_EXPANDED", 3)
+    _archive_routes(routes, monkeypatch, raw, name="../bad" if mode == "name" else "bundle")
+    target = tmp_path / "batch"
+    result = _extract(invoke, target)
+    assert isinstance(result.exception, APIError), result.exception
+    assert not target.exists()
+
+
+def test_batch_rejects_inventory_change_before_install(harness, tmp_path, monkeypatch):
+    invoke, _, routes = harness
+    items = iter([ARTIFACT, {**ARTIFACT, "name": "changed"}])
+    routes[BASE + "/runs/run-1/artifacts"] = lambda: httpx.Response(
+        200, json={"total_count": 1, "artifacts": [next(items)]}
+    )
+    monkeypatch.setattr(binary, "_open", lambda _: Blob())
+    target = tmp_path / "batch"
+    result = _extract(invoke, target)
+    assert isinstance(result.exception, APIError) and not target.exists()
+
+
+def test_batch_refuses_symlink_parent_and_mixed_modes(harness, tmp_path):
+    invoke, requests, _ = harness
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path, target_is_directory=True)
+    assert isinstance(_extract(invoke, link / "new").exception, APIError)
+    assert _extract(invoke, tmp_path / "new", "-O", "x.zip").exit_code == 2
+    assert _extract(invoke, tmp_path / "new", "--artifact-id", "1").exit_code == 2
+    assert not requests
+
+
+def test_batch_parent_swap_between_preflight_and_extraction(harness, tmp_path, monkeypatch):
+    invoke, _, _ = harness
+    parent = tmp_path / "safe"
+    parent.mkdir(mode=0o700)
+    original = tmp_path / "moved"
+
+    def swap(_):
+        parent.rename(original)
+        parent.mkdir(mode=0o700)
+        return Blob()
+
+    monkeypatch.setattr(binary, "_open", swap)
+    result = _extract(invoke, parent / "batch")
+    assert isinstance(result.exception, APIError)
+    assert not list(original.iterdir()) and not list(parent.iterdir())
+
+
+@pytest.mark.parametrize("change", ["ambiguous", "missing", "too-many", "digest"])
+def test_batch_inventory_and_integrity_errors(harness, tmp_path, monkeypatch, change):
+    invoke, _, routes = harness
+    rows = [ARTIFACT]
+    if change == "ambiguous":
+        rows.append({**ARTIFACT, "id": "other"})
+    elif change == "too-many":
+        rows = [{**ARTIFACT, "id": str(i), "name": f"item-{i}"} for i in range(21)]
+    routes[BASE + "/runs/run-1/artifacts"] = lambda: httpx.Response(
+        200, json={"total_count": len(rows), "artifacts": rows}
+    )
+    monkeypatch.setattr(binary, "_open", lambda _: Blob(DATA[:-1] + b"x"))
+    target = tmp_path / "batch"
+    args = ("-n", "missing") if change == "missing" else ()
+    result = _extract(invoke, target, *args)
+    assert isinstance(result.exception, APIError)
+    assert not target.exists()
+
+
 def test_download_has_no_redirect_credentials_or_extract(harness, tmp_path, monkeypatch, caplog):
     invoke, requests, _ = harness
     records = []
@@ -526,7 +674,7 @@ def test_exact_name_on_second_page_resolves_to_one_pinned_id(harness, monkeypatc
     artifact_pages(harness, monkeypatch, b, a, a, b)
     monkeypatch.setattr(binary, "_open", lambda _: Blob())
     output = tmp_path / "selected.zip"
-    result = name_fetch(invoke, output, "--name", ARTIFACT["name"])
+    result = name_fetch(invoke, output, "-n", ARTIFACT["name"])
     assert result.exit_code == 0, result.exception
     data = json.loads(result.output)
     assert data["artifact_id"] == ARTIFACT["id"] and data["artifact_attempt"] == 1 and data["sha256"] == SHA

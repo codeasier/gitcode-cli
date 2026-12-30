@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from datetime import date, datetime, timezone
 from typing import Any
 from unicodedata import category
 
@@ -22,9 +23,12 @@ RUN_FIELDS = (
     "head_branch",
     "attempt",
     "file_path",
+    "start_time",
+    "end_time",
 )
 MAX_PAGE = 100
 MAX_WORKFLOW_SCAN = 500
+MAX_RUN_SCAN = 500
 SHA_RE = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})\Z")
 MAX_LOG = 128 * 1024
 
@@ -36,6 +40,17 @@ def pick(item: dict, keys: tuple[str, ...]) -> dict:
 
 def nonnegative(value: Any) -> bool:
     return type(value) is int and value >= 0
+
+
+def run_time(value: Any) -> datetime | None:
+    """Accept modern Unix timestamps only; GitCode deployments use seconds or milliseconds."""
+    if not nonnegative(value):
+        return None
+    if 10**12 <= value < 10**13:
+        return datetime.fromtimestamp(value // 1000, timezone.utc).replace(microsecond=value % 1000 * 1000)
+    if 10**9 <= value < 10**10:
+        return datetime.fromtimestamp(value, timezone.utc)
+    return None
 
 
 def _rows(data: dict, key: str, limit: int | None = None) -> list[dict]:
@@ -114,8 +129,11 @@ class ActionsService:
         self.client = client
         self.owner = owner
         self.repo = repo
+        self.before_read: Callable[[], None] | None = None
 
     def _call(self, op: str, **kwargs: Any) -> dict:
+        if self.before_read:
+            self.before_read()
         return self.client.call(op, self.owner, self.repo, **kwargs)
 
     def pull(self, number: int) -> dict:
@@ -144,6 +162,45 @@ class ActionsService:
             "total_count": total,
             "page": page,
             "next_page": page + 1 if page * per_page < total else None,
+        }
+
+    def filtered_runs(
+        self, commit: str | None, created: Callable[[date], bool] | None, page: int, limit: int, **filters: Any
+    ) -> dict:
+        """Page matches only after verifying the complete bounded collection."""
+        matches = []
+        seen = set()
+        total = None
+        for index in range(1, MAX_RUN_SCAN // MAX_PAGE + 1):
+            result = self.page("runs", index, MAX_PAGE, **filters)
+            if result["total_count"] > MAX_RUN_SCAN:
+                raise APIError("Local filter exceeds 500 runs; narrow the server filters.")
+            if total is not None and total != result["total_count"]:
+                raise APIError("Run listing changed during filtering.")
+            total = result["total_count"]
+            for row in result["workflow_runs"]:
+                identifier = _snapshot_id(row.get("workflow_run_id"))
+                sha = row.get("head_sha")
+                if identifier in seen or (commit and (not isinstance(sha, str) or not SHA_RE.fullmatch(sha))):
+                    raise APIError("Repeated run or unverifiable head SHA during filtering.")
+                seen.add(identifier)
+                if commit and row["head_sha"].lower() != commit.lower():
+                    continue
+                if created:
+                    started = run_time(row.get("start_time"))
+                    if started is None:
+                        raise APIError("Cannot apply --created without a valid run start timestamp.")
+                    if not created(started.date()):
+                        continue
+                matches.append(row)
+            if result["next_page"] is None:
+                break
+        end = page * limit
+        return {
+            "workflow_runs": matches[end - limit : end],
+            "total_count": len(matches),
+            "page": page,
+            "next_page": page + 1 if end < len(matches) else None,
         }
 
     def _workflow_rows(self, budget: int) -> Iterator[dict]:
@@ -220,14 +277,56 @@ class ActionsService:
         self._check_pin(detail, attempt, commit)
         return detail
 
-    def job_snapshot(self, run_id: str, attempt: int | None, commit: str | None, offset: int, limit: int) -> dict:
+    def run_with_jobs(self, run_id: str, attempt: int | None, commit: str | None) -> dict:
+        data = self._read_run(run_id)
+        self._check_pin(data, attempt, commit)
+        detail = pick(data, RUN_FIELDS)
+        if data.get("stages") is None:
+            return {**detail, "jobs": None}
+        snapshot = _snapshot_window(data, 0, MAX_PAGE)
+        if snapshot["next_offset"] is not None:
+            raise APIError("More than 100 jobs; use --with-steps and --offset to inspect pages.")
+        return {**detail, "jobs": snapshot["jobs"]}
+
+    def compact_run(self, run_id: str, attempt: int | None, commit: str | None) -> dict:
+        """Select relevant steps from the same run detail used to verify the attempt."""
+        data = self._read_run(run_id)
+        self._check_pin(data, attempt, commit)
+        result = pick(data, ("workflow_run_id", "head_sha", "attempt", "status"))
+        if data.get("stages") is None:
+            return {**result, "steps": None}
+        steps = []
+        seen_jobs: set[str] = set()
+        for stage in _rows(data, "stages"):
+            for job in _rows(stage, "jobs"):
+                job_id = _snapshot_id(job.get("id"))
+                if job_id in seen_jobs:
+                    raise APIError("Duplicate job ID in compact run detail.")
+                seen_jobs.add(job_id)
+                for step in _snapshot_steps(_rows(job, "steps"), True):
+                    if step["status"] in {"RUNNING", "PAUSED", "SUSPEND", "FAILED", "CANCELED"}:
+                        if len(steps) >= MAX_PAGE:
+                            return {**result, "steps": steps, "steps_truncated": True}
+                        steps.append({"job_id": job_id, **step})
+        return {**result, "steps": steps}
+
+    def job_snapshot(
+        self,
+        run_id: str,
+        attempt: int | None,
+        commit: str | None,
+        offset: int,
+        limit: int,
+        *,
+        include_status: bool = False,
+    ) -> dict:
         """One run observation: pin and project the same response, never join different reads."""
         if offset < 0 or not 1 <= limit <= MAX_PAGE:
             raise APIError("Invalid result window.")
         data = self._read_run(_snapshot_id(run_id))
         self._check_pin(data, attempt, commit)
         return {
-            "run": pick(data, ("workflow_run_id", "attempt", "head_sha")),
+            "run": pick(data, ("workflow_run_id", "attempt", "head_sha") + (("status",) if include_status else ())),
             **_snapshot_window(data, offset, limit),
         }
 
@@ -300,6 +399,24 @@ class ActionsService:
             "sort": sort,
         }
 
+    def failed_logs(self, run_id: str, job_id: str | None, offset: int, limit: int, sort: str) -> dict:
+        jobs = [self.job(run_id, job_id)] if job_id is not None else self._jobs(run_id)
+        seen = set()
+        targets = []
+        for job in jobs:
+            identifier = _snapshot_id(job.get("id"))
+            if identifier in seen:
+                raise APIError("Duplicate job ID in failed log selection.")
+            seen.add(identifier)
+            steps = _rows(job, "steps")
+            _snapshot_steps(steps, False)
+            for step in steps:
+                if step["status"] == "FAILED":
+                    targets.append((job, step["id"]))
+                    if len(targets) > 16:
+                        raise APIError("More than 16 failed steps; select one --job.")
+        return {"failed_logs": [self.logs(run_id, job, step, offset, limit, sort) for job, step in targets]}
+
     def dispatch(self, workflow_id: str, ref: str, inputs: dict[str, str]) -> dict:
         if not ref.strip():
             raise APIError("An explicit branch or tag is required.")
@@ -334,25 +451,49 @@ class ActionsService:
             "verify": "Re-read the same run and attempt; do not automatically retry.",
         }
 
-    def rerun(self, run_id: str, attempt: int, commit: str, job_run_ids: tuple[str, ...]) -> dict:
+    @staticmethod
+    def _failed_executions(jobs: list[dict], job: str | None) -> tuple[str, ...]:
+        if job is None and any(row.get("status") not in {"COMPLETED", "FAILED", "IGNORED", "CANCELED"} for row in jobs):
+            raise APIError("Cannot determine the complete set of failed jobs.")
+        targets = [row for row in jobs if row.get("status") == "FAILED" and (job is None or row.get("id") == job)]
+        if not 1 <= len(targets) <= MAX_PAGE:
+            raise APIError("Expected 1 to 100 matching failed jobs; refusing a full rerun.")
+        return tuple(_snapshot_id(row.get("exec_id")) for row in targets)
+
+    def rerun(
+        self,
+        run_id: str,
+        attempt: int,
+        commit: str,
+        job_run_ids: tuple[str, ...],
+        *,
+        failed: bool = False,
+        job: str | None = None,
+    ) -> dict:
         self.client.require_token()
+        if sum((bool(job_run_ids), failed, job is not None)) > 1:
+            raise APIError("Choose only one rerun scope.")
+        if job is not None:
+            segment(job)
         if len(set(job_run_ids)) != len(job_run_ids) or len(job_run_ids) > MAX_PAGE:
             raise APIError("Supply at most 100 distinct failed job-run IDs.")
         for job_run_id in job_run_ids:
             segment(job_run_id)
         run = self.pin(run_id, attempt, commit)
         ids = {"run_id": run_id}
-        if job_run_ids:
+        if job_run_ids or failed or job is not None:
             jobs = self._jobs(run_id)
+            if failed or job is not None:
+                job_run_ids = self._failed_executions(jobs, job)
             for selected in job_run_ids:
                 matches = [job for job in jobs if job.get("exec_id") == selected]
                 if len(matches) != 1 or matches[0].get("status") != "FAILED":
                     raise APIError("Cannot verify a unique failed job for the supplied execution ID.")
-                job = matches[0]
-                job_id = job.get("id")
+                matched_job = matches[0]
+                job_id = matched_job.get("id")
                 if not isinstance(job_id, str) or not job_id or sum(row.get("id") == job_id for row in jobs) != 1:
                     raise APIError("Cannot verify the failed job's identity.")
-                steps = _rows(job, "steps")
+                steps = _rows(matched_job, "steps")
                 if not steps or any(step.get("job_run_id") != selected for step in steps):
                     raise APIError("Cannot verify the supplied execution ID against the failed job's steps.")
             self.pin(run_id, attempt, commit)

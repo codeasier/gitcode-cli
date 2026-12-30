@@ -2,12 +2,107 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from queue import Empty, Queue
+from threading import Event, Thread
+from time import monotonic
 from typing import Any
 
 from ..errors import APIError, NetworkError
-from ..services.actions import SHA_RE, ActionsService, nonnegative
+from ..services.actions import SHA_RE, ActionsService, nonnegative, run_time
 
-CHECK_ROW_FIELDS = {"workflow": "workflow_name", "state": "status", "event": "event"}
+CHECK_ROW_FIELDS = {
+    "workflow": "workflow_name",
+    "state": "status",
+    "event": "event",
+    "name": "workflow_name",
+    "description": "title",
+    "bucket": "status",
+    "startedAt": "start_time",
+    "completedAt": "end_time",
+}
+BUCKETS = {
+    "COMPLETED": "pass",
+    "FAILED": "fail",
+    "CANCELED": "cancel",
+    "IGNORED": "skipping",
+    "RUNNING": "pending",
+    "PAUSED": "pending",
+    "SUSPEND": "pending",
+}
+
+
+def required_gate(report: dict) -> dict | None:
+    """The v5 switch is aggregate only; it never classifies an individual workflow."""
+    gates = report["reported_gates"]
+    if gates["pipeline_required"] is not True or report["outcome"] in {"head_changed", "unknown_head"}:
+        return None
+    passed = gates["ci_state_passed"]
+    bucket = {True: "pass", False: "fail", None: None}[passed]
+    if passed is False and report["outcome"] == "pending":
+        bucket = "pending"
+    return {
+        "name": "GitCode CI gate",
+        "description": "Aggregate v5 pipeline requirement; individual required workflows are unavailable.",
+        "state": {True: "PASSED", False: "NOT_PASSED", None: "UNKNOWN"}[passed],
+        "bucket": bucket,
+    }
+
+
+def watch_checks(
+    observe: Callable[[Callable[[], None]], dict],
+    interval: int,
+    timeout: int,
+    fail_fast: bool,
+    progress: Callable[[str], None],
+) -> dict:
+    """Keep one read in flight and never follow a changed PR head."""
+    deadline = monotonic() + timeout
+    stopped = Event()
+    events: Queue[dict | Exception] = Queue()
+
+    def guard():
+        if stopped.is_set() or monotonic() >= deadline:
+            raise APIError("PR checks watch timed out locally.")
+
+    def poll():
+        try:
+            while not stopped.is_set():
+                guard()
+                report = observe(guard)
+                guard()
+                events.put(report)
+                if stopped.wait(interval):
+                    return
+        except Exception as exc:
+            events.put(exc)
+
+    head = None
+    Thread(target=poll, daemon=True, name="gc-pr-checks").start()
+    try:
+        while True:
+            guard()
+            try:
+                item = events.get(timeout=max(0, min(0.25, deadline - monotonic())))
+            except Empty:
+                continue
+            guard()
+            if isinstance(item, Exception):
+                raise item
+            if head is not None and item["head_sha"] != head:
+                raise APIError("PR head changed during watch; repeat checks for the new revision.")
+            head = item["head_sha"]
+            outcome = item["outcome"]
+            waiting = outcome == "pending"
+            if not fail_fast and outcome == "failed_or_canceled":
+                waiting = any(
+                    BUCKETS.get(o["run"].get("status")) == "pending" for o in item["observed_actions"]["runs"]
+                )
+            if not waiting:
+                return item
+            progress(outcome)
+    finally:
+        stopped.set()
 
 
 def check_rows(report: dict, fields: tuple[str, ...]) -> list[dict] | None:
@@ -33,6 +128,12 @@ def check_rows(report: dict, fields: tuple[str, ...]) -> list[dict] | None:
             return None
         run = observation["run"]
         values = {field: run.get(CHECK_ROW_FIELDS[field]) for field in fields}
+        if "bucket" in values:
+            values["bucket"] = BUCKETS.get(run.get("status"))
+        for key in ("startedAt", "completedAt"):
+            if key in values:
+                stamp = run_time(values[key])
+                values[key] = stamp.isoformat().replace("+00:00", "Z") if stamp else None
         rows.append({key: value if isinstance(value, str) and value else None for key, value in values.items()})
     return rows
 

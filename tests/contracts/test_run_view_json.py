@@ -107,8 +107,7 @@ def test_bad_run_status_only_fails_if_selected(call, status):
         ("--json", ""),
         ("--json", "headSha,"),
         ("--json", "attempt,attempt"),
-        ("--json", "jobs"),
-        ("--json", "conclusion"),
+        ("--json", "notAField"),
         ("--json", "headSha", "--json", "attempt"),
         ("--job", "j"),
         ("--job", ""),
@@ -164,5 +163,39 @@ def test_help_does_not_fetch(call):
     invoke, requests, _ = call
     result = invoke("--help")
     assert result.exit_code == 0 and "JSON FIELDS" in result.stdout and not requests
-    for field in ("attempt", "headSha", "workflowName", "status"):
+    for field in (
+        "attempt",
+        "headSha",
+        "workflowName",
+        "status",
+        "name",
+        "jobs",
+        "conclusion",
+        "url",
+        "createdAt",
+        "updatedAt",
+    ):
         assert field in result.stdout
+
+
+def test_view_gh_fields_and_jobs_share_one_snapshot(call):
+    invoke, requests, reply = call
+    label = {"id": "s", "name": "compile", "status": "FAILED"}
+    job = {**label, "steps": [{**label, "inputs": "never-export"}], "env": "private"}
+    reply["json"] = {**RUN, "status": "FAILED", "stages": [{**label, "jobs": [job]}], "conclusion": "failure"}
+    result = invoke("--json", "name,status,jobs,conclusion,createdAt,updatedAt,url,startedAt")
+    assert result.exit_code == 0 and len(requests) == 1
+    assert json.loads(result.stdout) == {
+        "name": RUN["workflow_name"],
+        "status": "FAILED",
+        "jobs": [{**label, "stage": label, "steps": [label]}],
+        "conclusion": None,
+        "createdAt": None,
+        "updatedAt": None,
+        "url": None,
+        "startedAt": None,
+    }
+    reply["json"] = RUN
+    assert json.loads(invoke("--json", "jobs").stdout) == {"jobs": None}
+    reply["json"] = {**RUN, "stages": []}
+    assert json.loads(invoke("--json", "jobs").stdout) == {"jobs": []}

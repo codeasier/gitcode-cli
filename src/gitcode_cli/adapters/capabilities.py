@@ -6,6 +6,9 @@ from .releases import RELEASE_CAPABILITIES
 
 CAPABILITY_MESSAGES = {
     **RELEASE_CAPABILITIES,
+    "ALIAS_SHELL": "Shell aliases are disabled. Use an argv alias or install a trusted local extension.",
+    "SKILL_REPLACE": "--force and --upstream are unsupported; use a fresh destination.",
+    "SKILL_FIX": "--fix cannot safely rewrite arbitrary YAML. Remove install metadata manually.",
     "PR_MAINTAINER_EDIT": "GitCode cannot guarantee --no-maintainer-edit on PR creation. No PR was created.",
     "PR_LIST_APP": "GitCode does not provide a verified PR --app filter. Use --author with a login.",
     "PR_DISCUSSION_LOCK": "GitCode has no verified API to lock or unlock PR conversations. No change was made.",

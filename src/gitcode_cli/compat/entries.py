@@ -11,6 +11,8 @@ PRs that change command code MUST update this file in lockstep.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ._types import CompatEntry, CompatStatus
 
 
@@ -40,10 +42,160 @@ def _e(
 
 
 ENTRIES: list[CompatEntry] = [
+    _e("co", None, CompatStatus.IMPLEMENTED, "Alias for pr checkout."),
+    *(
+        _e(command, "-R/--repo", CompatStatus.IMPLEMENTED, "Select a GitCode repository.", proxy_allowed=False)
+        for command in (
+            "discussion",
+            "label",
+            "pr",
+            "release",
+            "ruleset",
+            "run",
+            "workflow",
+            "pr checks",
+            "run cancel",
+            "run download",
+            "run list",
+            "run rerun",
+            "run view",
+            "workflow list",
+            "workflow run",
+        )
+    ),
     _e("completion", None, CompatStatus.IMPLEMENTED, "PowerShell completes commands and option names."),
     _e("completion", "-s/--shell", CompatStatus.IMPLEMENTED),
     _e("licenses", None, CompatStatus.IMPLEMENTED, "Installed Python dependency licenses."),
     _e("help", None, CompatStatus.IMPLEMENTED, "Command reference and GitCode-specific topics.", proxy_allowed=False),
+    *(
+        _e(f"{group} {name}", None, CompatStatus.IMPLEMENTED, note, proxy_allowed=False)
+        for group, names, note in (
+            (
+                "alias",
+                "set list delete import",
+                "Local argv aliases; no shell evaluation. Import accepts simple mappings.",
+            ),
+            ("event", "listen", "Polls one GitCode PR. Changes between snapshots may be missed."),
+            ("event subscription", "create list view delete", "Local subscriptions expire after 24 hours."),
+            (
+                "extension",
+                "browse search install upgrade create list remove exec",
+                "POSIX script extensions. Remote downloads are for review; only trusted local copies may execute.",
+            ),
+            ("preview", "prompter", "Interactive local prompts."),
+            (
+                "project",
+                "list view field-list item-list item-add item-delete close",
+                "Organization dashboards by iid; fields are inferred from observed values.",
+            ),
+            ("ruleset", "list view check", "Repository branch protection only; names replace GitHub rule IDs."),
+            (
+                "skill",
+                "install list preview publish search update",
+                "Trusted skills; POSIX local operations, repository search and tag-based publishing.",
+            ),
+            ("ssh-key", "add list delete", "GitCode account authentication keys only."),
+        )
+        for name in names.split()
+    ),
+    *(
+        _e(f"{group} {name}".strip(), None, CompatStatus.NOT_IN_CLI, note, proxy_allowed=False)
+        for group, names, note in (
+            ("agent-task", "create list view", "GitCode AI review is not a hosted coding session."),
+            ("attestation", "download trusted-root verify", "No verified artifact attestation service."),
+            (
+                "codespace",
+                "code cp create delete edit jupyter list logs ports rebuild ssh stop view",
+                "No equivalent hosted development environment API.",
+            ),
+            ("codespace ports", "forward visibility", "No hosted development environment API."),
+            ("copilot", "", "Requires the GitHub Copilot service."),
+            ("gist", "clone create delete edit list rename view", "No verified snippet API."),
+            ("gpg-key", "add delete list", "Account SSH keys cannot replace GPG signing keys."),
+            (
+                "project",
+                "copy create delete edit field-create field-delete item-archive item-create "
+                "item-edit link mark-template unlink",
+                "No equivalent verified dashboard operation.",
+            ),
+            ("repo autolink", "create delete list view", "No custom reference mapping API."),
+            ("repo deploy-key", "add delete list", "Account keys cannot replace repository-scoped access."),
+            ("secret", "delete list set", "No verified Actions secret management API."),
+            ("variable", "delete get list set", "No verified Actions variable management API."),
+        )
+        for name in names.split() or [""]
+    ),
+    *(
+        _e(command, flag, CompatStatus.IMPLEMENTED, note, proxy_allowed=False)
+        for command, flags, note in (
+            ("alias delete", "--all", "Local aliases."),
+            ("alias set", "--clobber", "Built-in commands cannot be replaced."),
+            ("alias import", "--clobber", "Simple YAML mappings."),
+            ("auth refresh", "--insecure-storage", "Private plaintext config."),
+            (
+                "event listen",
+                "--count --event --follow -q/--jq --resource --subscription -t/--template --timeout",
+                "Local PR polling.",
+            ),
+            ("event subscription create", "--event -q/--jq --json --resource -t/--template", "Local PR subscription."),
+            ("event subscription list", "-q/--jq --json -L/--limit -t/--template", "Local subscriptions."),
+            ("event subscription view", "-q/--jq --json -t/--template", "Local subscription."),
+            ("extension browse", "--debug -s/--single-column", "Interactive script discovery."),
+            ("extension install", "--force --pin", "Remote files are review copies only."),
+            (
+                "extension search",
+                "-q/--jq --json --license -L/--limit --order --owner --sort -t/--template -w/--web",
+                "Repository search for gh-* scripts.",
+            ),
+            ("extension upgrade", "--all --dry-run --force", "Only update trusted GitCode review copies."),
+            ("project close", "--format -q/--jq --owner -t/--template --undo", "Kanban state."),
+            ("project field-list", "--format -q/--jq -L/--limit --owner -t/--template", "Observed fields only."),
+            ("project item-add", "--format -q/--jq --owner -t/--template --url", "Same organization only."),
+            ("project item-delete", "--format --id -q/--jq --owner -t/--template", "Remove a board association."),
+            (
+                "project item-list",
+                "--field --field-id --format -q/--jq -L/--limit --owner --query -t/--template",
+                "Local filters and name:FIELD selectors.",
+            ),
+            ("project list", "--closed --format -q/--jq -L/--limit --owner -t/--template -w/--web", "Kanban boards."),
+            ("project view", "--format -q/--jq --owner -t/--template -w/--web", "Kanban detail."),
+            ("ruleset check", "-R/--repo --default -w/--web", "Branch protection; web opens the repository."),
+            ("ruleset list", "-R/--repo -L/--limit -w/--web", "Repository branch protection."),
+            ("ruleset view", "-R/--repo -w/--web", "By exact branch pattern."),
+            ("skill install", "--agent --all --allow-hidden-dirs --dir --from-local --pin --scope", "POSIX copies."),
+            ("skill list", "--agent --dir -q/--jq --json --scope -t/--template", "Installed skills."),
+            ("skill preview", "--allow-hidden-dirs", "Validated paths only."),
+            ("skill publish", "--dry-run --tag", "Validate locally or release an existing tag."),
+            ("skill search", "-q/--jq --json -L/--limit --owner --page -t/--template", "Repository candidates only."),
+            ("skill update", "--all --dir --dry-run --force --unpin", "Preserve local edits."),
+            ("ssh-key add", "-t/--title --type", "Authentication only."),
+            ("ssh-key delete", "-y/--yes", "Skip confirmation."),
+        )
+        for flag in flags.split()
+    ),
+    *(
+        _e(command, flag, CompatStatus.NOT_IN_CLI, reason, proxy_allowed=False)
+        for command, flags, reason in (
+            (
+                "auth refresh",
+                "-c/--clipboard --expiring -r/--remove-scopes --reset-scopes -s/--scopes",
+                "Manage PAT settings on GitCode.",
+            ),
+            ("extension create", "--hash-algorithm --precompiled", "Script scaffolding only."),
+            ("ruleset list", "-o/--org -p/--parents", "Repository scope only."),
+            ("ruleset view", "-o/--org -p/--parents", "Repository scope only."),
+        )
+        for flag in flags.split()
+    ),
+    *(
+        _e(command, flag, CompatStatus.UNSUPPORTED, unsupported_key=key, proxy_allowed=False)
+        for command, flag, key in (
+            ("alias set", "-s/--shell", "ALIAS_SHELL"),
+            ("skill install", "-f/--force", "SKILL_REPLACE"),
+            ("skill install", "--upstream", "SKILL_REPLACE"),
+            ("skill publish", "--fix", "SKILL_FIX"),
+        )
+    ),
     _e("api", None, CompatStatus.IMPLEMENTED, "GitCode JSON REST v5/v8, not GraphQL.", proxy_allowed=False),
     _e(
         "api",
@@ -1742,8 +1894,7 @@ ENTRIES: list[CompatEntry] = [
         "Redirected stdout only; raw terminal output is always refused.",
         proxy_allowed=False,
     ),
-    *(
-        _e(f"project {verb}", None, CompatStatus.IMPLEMENTED, "Organization Kanban boards.", proxy_allowed=False)
-        for verb in ["list", "view", "field-list", "item-list", "item-add", "item-delete", "close"]
-    ),
 ]
+
+# The dispatcher canonicalizes co to pr checkout before validating flags.
+ENTRIES.extend([replace(e, command="co") for e in ENTRIES if e.command == "pr checkout" and e.flag])

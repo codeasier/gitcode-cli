@@ -6,6 +6,7 @@ from itertools import islice
 import click
 
 from ..context import AppContext
+from ..errors import APIError
 from ..helptext import GCSectionGroup, set_gc_help
 from ..services.dashboards import FIELDS, MAX_PAGE, MAX_PER_PAGE, dashboard_page
 from ..services.organizations import OrganizationService
@@ -26,7 +27,12 @@ def list_orgs(ctx: click.Context, limit: int) -> None:
     service = OrganizationService(ctx.obj["app"].client())
     rows = page_rows(service.list_page, min(limit, 100), identity="login")
     # Buffer validated output so an API failure is not mistaken for a shorter successful list.
-    logins = [str(row["login"]) for row in islice(rows, limit)]
+    logins = []
+    for row in islice(rows, limit):
+        login = row["login"]
+        if not isinstance(login, str) or not login.isprintable() or login.strip() != login:
+            raise APIError("Invalid organization login in GitCode response.")
+        logins.append(login)
     if logins:
         safe_echo("\n".join(logins))
 

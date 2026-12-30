@@ -3,7 +3,7 @@
 Use `gc search repos`, `gc search issues`, `gc search prs`, and `gc search users`
 for keyword search. The available filters, sort fields, and JSON fields are
 listed by each command's `--help`. Search does not interpret GitHub's raw
-qualifier syntax.
+qualifier syntax. Issues and PRs accept a keyword or filters alone. Local filters run before `--limit` across at most 100 indexed pages. Repository detail filters share a 30-request budget; narrow broad queries. `--web` opens general keyword search without filters. `search repos --topic` matches GitCode project labels.
 
 ```bash
 gc search repos parser --include-forks false --sort stars --order desc --json fullName,isFork,watchersCount
@@ -48,8 +48,9 @@ Pull request search uses the [documented typed search endpoint][typed] on
 `api.gitcode.com` ([same contract as AtomGit][hosts]). It is not a repository scan.
 The endpoint returns open, merged and closed PRs; the command reports these as
 `OPEN`, `MERGED`, and `CLOSED`. Dates retain the API's UTC+8 timestamp format.
-The search API does not offer a PR state, author or repository filter. To
-filter PRs in a particular repository, use `gc pr list -R OWNER/REPO` instead.
+`search prs --state`, `--author` and `--repo` filter indexed matches locally.
+Closed includes merged PRs. `--mentions` checks literal mentions in title or body,
+excluding comments. For a repository list independent of the search index use `gc pr list -R OWNER/REPO`.
 For PR details not present in search results, use `gc pr view`.
 
 `gc search prs` requests up to 10 results per page, stopping at the requested
@@ -58,8 +59,19 @@ results. Invalid, incomplete, or overlapping pages cause an error instead of
 returning partial success. A configured token is sent only in the
 authorization header for this endpoint; without one, results are public.
 
-The [official search API index][index] does not list global code or commit
-search operations. Their `gh search` equivalents are not implemented by `gc`.
+The [official search API index][index] lacks global code and commit search.
+`gc search code parser -R OWNER/REPO` and `gc search commits parser -R OWNER/REPO`
+require one explicit repository and match a case-insensitive literal on its default
+branch. Code scans at most ten tree pages of 100 across directories and 30 regular
+UTF-8 files (1 MiB each), skipping symlinks and submodules. `--match path` avoids
+content reads unless `--size` is set (bytes divided by 1024). `--language` uses
+file extensions. Commit message search reads up to five pages of 50 and sorts within
+that window. `--tree` allows up to ten extra commit lookups. For code and commits,
+`--web` opens the first match. Check stderr for truncation before relying on a negative result.
+
+For issues and PRs, `--commenter` and `--involves` need an explicit repository.
+The scan considers up to 100 comments per result and shares a budget of 30
+requests for details and comments. Literal mentions can miss other forms of participation.
 
 [typed]: https://atomgit-api-doc.atomgit.com/en/4.search/461.search_by_type.html
 [hosts]: https://atomgit-api-doc.atomgit.com/en/guide/1.quick-start.html

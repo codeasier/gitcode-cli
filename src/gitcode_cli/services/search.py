@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from ..client import GitCodeClient
 from ..errors import APIError
+from ..repo_read import bounded_json, validate_target
 
 # The page ceilings are endpoint-specific; keep per_page fixed across pages
 # so a non-multiple --limit does not change the offset of the last request.
@@ -13,20 +15,127 @@ PAGE_SIZES = {"repositories": 20, "issues": 50, "users": 50}
 MAX_PAGES = 100
 
 
+class SearchDetails:
+    """Fetch missing search fields from validated repository paths only."""
+
+    def __init__(self, token: str):
+        self.token = token
+        self.remaining = 30
+
+    def issues(self, path, state, sort, order, limit, matches):
+        """The repository list supports a missing keyword; the global issue index does not."""
+        owner, name = path.split("/")
+        validate_target(owner, name, None)
+        seen = set()
+        rows = []
+        for page in range(1, 6):
+            params = {
+                "page": str(page),
+                "per_page": "50",
+                "state": state or "all",
+                "sort": "updated" if sort == "last_push_at" else "created",
+                "direction": order or "desc",
+            }
+            data = bounded_json(
+                "Issue status", f"/repos/{path}/issues", params, self.token, (owner, name, *params.values())
+            )
+            if not isinstance(data, list) or len(data) > 50:
+                raise APIError("Invalid repository issue page.")
+            for item in data:
+                number = item.get("number") if isinstance(item, dict) else None
+                if type(number) not in (str, int) or not str(number) or str(number) in seen:
+                    raise APIError("Invalid or overlapping repository issue page.")
+                seen.add(str(number))
+                repository = item.get("repository")
+                if not isinstance(repository, dict) or repository.get("full_name") != path:
+                    raise APIError("Issue did not confirm the requested repository.")
+                if matches is None or matches(item):
+                    rows.append(item)
+                if len(rows) == limit:
+                    return rows
+            if len(data) < 50:
+                return rows
+        raise APIError("Repository issue scan reached 5 pages. Add a keyword or reduce --limit.")
+
+    def _endpoint(self, path: str, resource: str, number: object) -> str:
+        if not isinstance(path, str) or path.count("/") != 1:
+            raise APIError("Cannot verify the search repository path.")
+        owner, name = path.split("/")
+        validate_target(owner, name, None)
+        endpoint = f"/repos/{path}"
+        if resource != "repositories":
+            if resource not in ("issues", "pulls") or type(number) not in (int, str):
+                raise APIError("Invalid search result identity.")
+            if not str(number).isascii() or not str(number).isalnum() or len(str(number)) > 32:
+                raise APIError("Invalid issue or PR number in search results.")
+            endpoint += f"/{resource}/{number}"
+        return endpoint
+
+    def _consume(self) -> None:
+        if not self.remaining:
+            raise APIError("Search reached the 30-detail request limit. Narrow the query or reduce --limit.")
+        self.remaining -= 1
+
+    def comments(self, path, resource, number):
+        endpoint = self._endpoint(path, resource, number) + "/comments"
+        seen = set()
+        for page in (1, 2):
+            self._consume()
+            params = {"page": str(page), "per_page": "50"}
+            rows = bounded_json("Issue comments", endpoint, params, self.token, (endpoint, *params.values()))
+            if not isinstance(rows, list) or len(rows) > 50:
+                raise APIError("Invalid search comment page.")
+            for row in rows:
+                identity = row.get("id") if isinstance(row, dict) else None
+                if type(identity) not in (str, int) or not str(identity) or str(identity) in seen:
+                    raise APIError("Invalid or overlapping search comment pages.")
+                seen.add(str(identity))
+                yield row
+                replies = row.get("reply") if resource == "pulls" else None
+                if replies is not None:
+                    if not isinstance(replies, list) or not all(isinstance(reply, dict) for reply in replies):
+                        raise APIError("Invalid PR comment replies.")
+                    yield from replies
+            if len(rows) < 50:
+                return
+        raise APIError("Cannot verify a negative match within 2 comment pages. Narrow the search.")
+
+    def get(self, path: str, resource: str, number: object = None) -> dict:
+        endpoint = self._endpoint(path, resource, number)
+        self._consume()
+        row = bounded_json(
+            "PR detail" if resource == "pulls" else "Issue status" if resource == "issues" else "Release metadata",
+            endpoint,
+            {},
+            self.token,
+            (*path.split("/"), str(number)),
+        )
+        if not isinstance(row, dict):
+            raise APIError("Invalid search detail response.")
+        if resource == "repositories":
+            if row.get("full_name") != path:
+                raise APIError("Repository detail did not confirm the search result.")
+        elif str(row.get("number")) != str(number):
+            raise APIError("Detail did not confirm the search result number.")
+        return row
+
+
 class SearchService:
     def __init__(self, client: GitCodeClient):
         self.client = client
 
-    def search(self, resource: str, keyword: str, limit: int, **filters: Any) -> list[dict]:
+    def search(
+        self, resource: str, keyword: str, limit: int, *, matches: Callable[[dict], bool] | None = None, **filters: Any
+    ) -> list[dict]:
         if resource not in PAGE_SIZES:
             raise ValueError("Unknown GitCode search resource")
         if not keyword.strip() or not 1 <= limit <= PAGE_SIZES[resource] * MAX_PAGES:
             raise ValueError("Search keyword or result limit is out of range")
         params = {k: v for k, v in filters.items() if v is not None}
-        per_page = min(limit, PAGE_SIZES[resource])
+        per_page = PAGE_SIZES[resource] if matches else min(limit, PAGE_SIZES[resource])
         rows: list[dict] = []
         seen: set[str] = set()
-        for page in range(1, (limit + per_page - 1) // per_page + 1):
+        for page in range(1, MAX_PAGES + 1):
             data = self.client.get(
                 f"/search/{resource}", params={**params, "q": keyword, "page": page, "per_page": per_page}
             )
@@ -44,9 +153,12 @@ class SearchService:
                 if identity in seen:
                     raise APIError("GitCode returned overlapping search pages; repeat the search.")
                 seen.add(identity)
-                rows.append(item)
-            if len(data) < per_page:
+                if len(rows) < limit and (matches is None or matches(item)):
+                    rows.append(item)
+            if len(data) < per_page or len(rows) >= limit:
                 break
+        else:
+            raise APIError(f"Search reached the {MAX_PAGES}-page limit. Narrow the keyword.")
         return rows[:limit]
 
 
@@ -98,23 +210,29 @@ def search_pulls(
     *,
     sort: str | None = None,
     order: str | None = None,
+    matches: Callable[[dict], bool] | None = None,
 ) -> list[dict]:
     """Call the typed search API, never falling back to a scan or another host."""
-    if not keyword.strip() or not 1 <= limit <= MAX_PULL_RESULTS:
+    if (not keyword.strip() and (keyword != "" or matches is None)) or not 1 <= limit <= MAX_PULL_RESULTS:
         raise ValueError("Search keyword or result limit is out of range")
-    per_page = min(limit, PULL_PAGE_SIZE)
-    params: dict[str, Any] = {"type": "pullrequest", "q": keyword, "pp": per_page}
+    per_page = PULL_PAGE_SIZE if matches else min(limit, PULL_PAGE_SIZE)
+    params: dict[str, Any] = {"type": "pullrequest", "pp": per_page}
+    if keyword:
+        params["q"] = keyword
     params.update({key: value for key, value in (("s", sort), ("o", order)) if value is not None})
     rows: list[dict] = []
     seen: set[tuple[str, str | int]] = set()
-    for page in range(1, (limit + per_page - 1) // per_page + 1):
+    for page in range(1, MAX_PAGES + 1):
         content, pages = _pull_page(client.get("/search", params={**params, "p": page}), page, per_page)
         for item in content:
             identity = _pull_identity(item)
             if identity in seen:
                 raise APIError("GitCode returned overlapping pull request search pages; repeat the search.")
             seen.add(identity)
-            rows.append(item)
-        if page >= pages:
+            if len(rows) < limit and (matches is None or matches(item)):
+                rows.append(item)
+        if page >= pages or len(rows) >= limit:
             break
+    else:
+        raise APIError(f"PR search reached the {MAX_PAGES}-page limit. Supply a more specific keyword.")
     return rows[:limit]

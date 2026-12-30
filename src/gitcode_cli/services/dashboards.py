@@ -31,6 +31,10 @@ def _project(body: Any, per_page: int, *, public_only: bool) -> list[dict[str, A
     content = body.get("content")
     if not isinstance(content, list) or len(content) > per_page:
         raise APIError("Malformed or oversized organization dashboard page.")
+    return dashboard_rows(content, public_only=public_only)
+
+
+def dashboard_rows(content: list[Any], *, public_only: bool) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     seen: set[str] = set()
     for item in content:

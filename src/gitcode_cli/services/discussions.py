@@ -49,10 +49,9 @@ class DiscussionService:
     def create(self, title: str, body: str, category: str) -> Any:
         return self.client.post(self.path, json={"title": title, "md_content": body, "category_name": category})
 
-    def edit(self, number: int, title: str, body: str, category: str) -> Any:
-        return self.client.put(
-            f"{self.path}/{number}", json={"title": title, "md_content": body, "category_name": category}
-        )
+    def edit(self, number: int, title: str | None, body: str | None, category: str | None) -> Any:
+        fields = {"title": title, "md_content": body, "category_name": category}
+        return self.client.put(f"{self.path}/{number}", json={k: v for k, v in fields.items() if v is not None})
 
     def comments_page(self, number: int, **params: Any) -> Any:
         return self.client.get(f"{self.path}/{number}/comment", params=params)
@@ -103,3 +102,22 @@ class DiscussionService:
 
     def comment(self, number: int, body: str) -> Any:
         return self.client.post(f"{self.path}/{number}/comment", json={"md_content": body})
+
+    def _verified_comment_path(self, number: int, comment_id: str) -> str:
+        if type(number) is not int or number < 1 or not valid_comment_id(comment_id):
+            raise APIError("Provide a discussion number and a literal comment ID.")
+        self._verify_parent(number, comment_id)
+        return f"{self.path}/{number}/comment/{_segment(comment_id)}"
+
+    def reply(self, number: int, comment_id: str, body: str) -> Any:
+        path = self._verified_comment_path(number, comment_id)
+        return self.client.post(f"{path}/reply", json={"md_content": body})
+
+    def edit_comment(self, number: int, comment_id: str, body: str) -> Any:
+        path = self._verified_comment_path(number, comment_id)
+        return self.client.put(path, json={"md_content": body})
+
+    def delete_comment(self, number: int, comment_id: str) -> Any:
+        path = self._verified_comment_path(number, comment_id)
+        # The documented 200 success has no JSON response body.
+        return self.client.request("DELETE", path, response_format="text")

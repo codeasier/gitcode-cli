@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import secrets
+from urllib.parse import quote
 
 import click
 
@@ -12,7 +13,7 @@ from ..helptext import GCSectionGroup, set_gc_help
 from ..repo import resolve_repo
 from ..services.label_order import name_ordered_labels
 from ..services.labels import LabelService, validate_name
-from ..utils import safe_echo
+from ..utils import confirm, open_in_browser, safe_echo
 from ._listing_output import listing_options, render_listing, selected_fields
 
 _LABEL_FIELDS = ("id", "name", "color")
@@ -33,17 +34,32 @@ def _service(ctx, repo):
     return LabelService(app.client(), owner, name)
 
 
+def _label_repo(ctx, _param, value):
+    inherited = ctx.parent.params.get("repo") if ctx.parent else None
+    if inherited is None:
+        return value
+    if value is not None and (not value or resolve_repo(value) != resolve_repo(inherited)):
+        raise click.UsageError("Specify a single repository for label commands.")
+    return inherited
+
+
 def _repo_opt(f):
-    return click.option("--repo", "-R", help="Select a [HOST/]OWNER/REPO.")(f)
+    return click.option("--repo", "-R", callback=_label_repo, help="Select a [HOST/]OWNER/REPO.")(f)
 
 
 @click.group("label", cls=GCSectionGroup, help="Manage repository task labels in GitCode.")
-def label_group():
-    pass
+@click.option("--repo", "-R", help="Select a [HOST/]OWNER/REPO.")
+@click.pass_context
+def label_group(ctx, repo):
+    if repo is not None:
+        app = ctx.obj["app"]
+        if not repo or (app.repo is not None and resolve_repo(app.repo) != resolve_repo(repo)):
+            raise click.UsageError("Specify a single repository for label commands.")
 
 
 @label_group.command("list")
 @_repo_opt
+@click.option("--web", "-w", is_flag=True, help="Open GitCode Issues, then select Labels.")
 @click.option("--limit", "-L", default=30, type=click.IntRange(1, 10000), show_default=True, help="Maximum results.")
 @click.option("--search", "-S", default=None, help="Match text in the label name (case-insensitive).")
 @click.option(
@@ -55,8 +71,19 @@ def label_group():
 @click.option("--order", type=click.Choice(["asc", "desc"]), help="Direction for --sort name (default: asc).")
 @listing_options
 @click.pass_context
-def label_list(ctx, repo, limit, search, sort_by, order, json_fields, jq_query, template):
+def label_list(ctx, repo, web, limit, search, sort_by, order, json_fields, jq_query, template):
     """List task labels, optionally filtering their names."""
+    if web:
+        options = ("limit", "search", "sort_by", "order", "json_fields", "jq_query", "template")
+        if any(ctx.get_parameter_source(key) != click.core.ParameterSource.DEFAULT for key in options):
+            raise click.UsageError("--web cannot be combined with filtering, sorting, limit or output options.")
+        target = repo if repo is not None else ctx.obj["app"].repo
+        if target == "":
+            raise click.UsageError("Specify a nonempty repository.")
+        owner, name = resolve_repo(target)
+        safe_echo("On the GitCode Issues page, select Labels to manage task labels.", err=True)
+        open_in_browser(f"https://gitcode.com/{quote(owner, safe='')}/{quote(name, safe='')}/issues")
+        return
     fields = selected_fields(json_fields, _LABEL_FIELDS, jq_query, template)
     if sort_by is None:
         if order is not None:
@@ -130,7 +157,7 @@ def label_delete(ctx, name, repo, yes):
     validate_name(name)
     owner, repo_name = resolve_repo(repo or ctx.obj["app"].repo)
     if not yes:
-        click.confirm(f"Delete label {name} from {owner}/{repo_name}?", abort=True)
+        confirm(f"Delete label {name} from {owner}/{repo_name}?", abort=True)
     LabelService(ctx.obj["app"].client(), owner, repo_name).delete(name)
     safe_echo(f"Deleted label {name}")
 
@@ -154,3 +181,4 @@ def label_clone(ctx, source_repo, repo, force):
 
 
 set_gc_help(label_list, gc_json_fields=_LABEL_FIELDS)
+label_group.add_command(label_list, "ls")

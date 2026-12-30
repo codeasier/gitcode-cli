@@ -12,6 +12,7 @@ from . import __version__
 from .commands.actions import pr_checks, run, workflow
 from .commands.api import api_command
 from .commands.auth import auth_group
+from .commands.browse import browse_cmd
 from .commands.compat import compat_group
 from .commands.config import config_group
 from .commands.discussion import discussion_group
@@ -24,6 +25,7 @@ from .commands.release import release_group
 from .commands.repo import repo_group
 from .commands.search import search_group
 from .commands.setup import setup_group
+from .commands.status import status_cmd
 from .config import get_token
 from .context import AppContext
 from .errors import GCError
@@ -93,7 +95,7 @@ set_gc_help(
     main,
     gc_usage="gc <command> <subcommand> [flags]",
     gc_command_sections=[
-        ("CORE COMMANDS", ["auth", "issue", "pr", "repo", "release"]),
+        ("CORE COMMANDS", ["auth", "browse", "issue", "pr", "repo", "release"]),
         ("DISCOVERY AND COMMUNITY COMMANDS", ["search", "label", "org", "discussion"]),
         ("AUTOMATION COMMANDS", ["run", "workflow"]),
         (
@@ -106,6 +108,7 @@ set_gc_help(
                 "help",
                 "licenses",
                 "setup",
+                "status",
                 "version",
             ],
         ),
@@ -130,6 +133,7 @@ pr_group.short_help = "Manage pull requests"  # type: ignore[attr-defined]
 repo_group.short_help = "Manage repositories"  # type: ignore[attr-defined]
 release_group.short_help = "Manage releases"
 config_group.short_help = "Manage configuration for gc"
+status_cmd.short_help = "Show your GitCode work across repositories"
 compat_group.short_help = "Inspect gc ↔ gh compatibility"  # type: ignore[attr-defined]
 setup_group.short_help = "Configure optional gc integrations"  # type: ignore[attr-defined]
 
@@ -161,7 +165,9 @@ def completion_command(ctx: click.Context, shell: str | None, shell_option: str 
     safe_echo(comp.source())
 
 
+main.add_command(browse_cmd)
 main.add_command(config_group)
+main.add_command(status_cmd)
 main.add_command(help_command)
 main.add_command(licenses)
 main.add_command(auth_group)  # type: ignore[attr-defined]
@@ -179,6 +185,35 @@ main.add_command(org_group)  # type: ignore[attr-defined]
 main.add_command(discussion_group)  # type: ignore[attr-defined]
 main.add_command(compat_group)  # type: ignore[attr-defined]
 main.add_command(setup_group)  # type: ignore[attr-defined]
+
+
+def _group_repo(ctx: click.Context, _param: click.Parameter, value: str | None) -> None:
+    if value is not None and not ctx.resilient_parsing:
+        if not value.strip() or ctx.obj["app"].repo not in (None, value):
+            raise click.UsageError("Missing or conflicting repository target.")
+        ctx.obj["app"].repo = value
+
+
+def _add_repo_selector(group: click.Group) -> None:
+    for param in group.params:
+        if isinstance(param, click.Option) and "--repo" in param.opts:
+            param.hidden = False
+            param.help = "Select another repository using the [HOST/]OWNER/REPO format."
+            return
+    group.params.append(
+        click.Option(
+            ["-R", "--repo"],
+            expose_value=False,
+            callback=_group_repo,
+            help="Select another repository using the [HOST/]OWNER/REPO format.",
+        )
+    )
+
+
+for _group in (discussion_group,):
+    _add_repo_selector(_group)
+if isinstance(_artifact := issue_group.commands.get("artifact"), click.Group):
+    _add_repo_selector(_artifact)
 
 
 if __name__ == "__main__":  # pragma: no cover

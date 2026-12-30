@@ -60,6 +60,33 @@ def mock_comment_pages(router, *pages):
     return router.get(ORIGIN + COMMENTS).mock(side_effect=response)
 
 
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
+def test_verified_comment_writes_use_literal_id_and_single_mutation(service, strict_http, method):
+    lookup = mock_comment_pages(strict_http, [parent("comment-雪")])
+    path = PATH if method == "POST" else PATH.removesuffix("/reply")
+
+    def response(request):
+        assert request.url.raw_path.split(b"?")[0] == path.encode("ascii")
+        assert request.url.params.multi_items() == [("access_token", TOKEN)]
+        if method == "DELETE":
+            assert not request.content
+            return httpx.Response(200, content=b"")
+        assert json.loads(request.content) == {"md_content": "message"}
+        return httpx.Response(200, json={"id": "result"})
+
+    if method == "POST":
+        route = strict_http.post(ORIGIN + path).mock(side_effect=response)
+        assert service.reply(8, "comment-雪", "message") == {"id": "result"}
+    elif method == "PUT":
+        route = strict_http.put(ORIGIN + path).mock(side_effect=response)
+        assert service.edit_comment(8, "comment-雪", "message") == {"id": "result"}
+    else:
+        route = strict_http.delete(ORIGIN + path).mock(side_effect=response)
+        assert service.delete_comment(8, "comment-雪") == ""
+    assert lookup.call_count == route.call_count == 1
+    assert lookup.calls[0] == strict_http.calls[0]
+
+
 @pytest.mark.parametrize("status", [200, 302, 401, 404, 429])
 def test_reply_transport_requires_parent_membership_then_one_page_without_fallback(service, strict_http, status):
     def response(request: httpx.Request) -> httpx.Response:

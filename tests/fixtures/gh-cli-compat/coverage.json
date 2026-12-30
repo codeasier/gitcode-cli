@@ -1,10 +1,56 @@
 {
   "groups": {
-    "auth": ["logout", "status", "switch", "token"],
-    "issue": ["list", "view", "create", "close", "comment", "edit", "reopen"],
-    "pr": ["list", "view", "create", "close", "merge", "comment", "review", "reopen", "diff", "checkout", "status"],
-    "repo": ["view", "list", "create", "clone", "fork", "edit", "rename", "delete", "sync", "set-default"],
-    "release": ["create", "list", "delete-asset", "download", "edit", "upload", "view"]
+    "auth": [
+      "login",
+      "logout",
+      "setup-git",
+      "status",
+      "switch",
+      "token"
+    ],
+    "issue": [
+      "list",
+      "view",
+      "create",
+      "close",
+      "comment",
+      "edit",
+      "reopen"
+    ],
+    "pr": [
+      "list",
+      "view",
+      "create",
+      "close",
+      "merge",
+      "comment",
+      "review",
+      "reopen",
+      "diff",
+      "checkout",
+      "status"
+    ],
+    "repo": [
+      "view",
+      "list",
+      "create",
+      "clone",
+      "fork",
+      "edit",
+      "rename",
+      "delete",
+      "sync",
+      "set-default"
+    ],
+    "release": [
+      "create",
+      "list",
+      "delete-asset",
+      "download",
+      "edit",
+      "upload",
+      "view"
+    ]
   },
   "exclude_flags": {
     "release": {
@@ -64,117 +110,303 @@
       ]
     },
     "auth": {
+      "login": [
+        {
+          "name": "--clipboard",
+          "reason": "No OAuth device flow for PAT login"
+        },
+        {
+          "name": "--scopes",
+          "reason": "GitCode manages PAT scopes"
+        },
+        {
+          "name": "--no-expiring",
+          "reason": "GitCode manages PAT expiration"
+        }
+      ],
       "status": [
-        {"name": "--hostname", "reason": "multi-host auth status is outside the selected #86 placeholder set"},
-        {"name": "-h", "reason": "multi-host auth status is outside the selected #86 placeholder set"},
-        {"name": "--show-token", "reason": "status never displays the token"}
-      ],
-      "logout": [
-        {"name": "--hostname", "reason": "GitCode authentication uses only gitcode.com"}
-      ],
-      "switch": [
-        {"name": "--hostname", "reason": "GitCode authentication uses only gitcode.com"}
-      ],
-      "token": [
-        {"name": "--hostname", "reason": "GitCode authentication uses only gitcode.com"}
+        {
+          "name": "--show-token",
+          "reason": "status never displays the token"
+        }
       ]
     },
     "issue": {
       "create": [
-        {"name": "-p", "reason": "git protocol selection is not implemented by gc issue create"},
-        {"name": "--recover", "reason": "draft recovery is not implemented by gc issue create"},
-        {"name": "-T", "reason": "template selection is not implemented by gc issue create"}
+        {
+          "name": "-p",
+          "reason": "git protocol selection is not implemented by gc issue create"
+        },
+        {
+          "name": "--recover",
+          "reason": "draft recovery is not implemented by gc issue create"
+        },
+        {
+          "name": "-T",
+          "reason": "template selection is not implemented by gc issue create"
+        }
       ],
       "edit": [
-        {"name": "--add-project", "reason": "project association is outside the selected #86 placeholder set"},
-        {"name": "--remove-project", "reason": "project association is outside the selected #86 placeholder set"}
+        {
+          "name": "--add-project",
+          "reason": "project association is outside the selected #86 placeholder set"
+        },
+        {
+          "name": "--remove-project",
+          "reason": "project association is outside the selected #86 placeholder set"
+        }
       ],
       "list": [
-        {"name": "-m", "reason": "gh short alias differs from gc, which only exposes --milestone"},
-        {"name": "--app", "reason": "GitCode issue API does not support application filtering"}
+        {
+          "name": "-m",
+          "reason": "gh short alias differs from gc, which only exposes --milestone"
+        },
+        {
+          "name": "--app",
+          "reason": "GitCode issue API does not support application filtering"
+        }
       ]
     },
     "pr": {
       "status": [
-        {"name": "--json", "reason": "The direct repository-open view has no verified personal gh status groups."},
-        {"name": "--jq", "reason": "The command does not provide gh-compatible JSON."},
-        {"name": "--template", "reason": "The command does not provide gh-compatible JSON."}
+        {
+          "name": "--json",
+          "reason": "The direct repository-open view has no verified personal gh status groups."
+        },
+        {
+          "name": "--jq",
+          "reason": "The command does not provide gh-compatible JSON."
+        },
+        {
+          "name": "--template",
+          "reason": "The command does not provide gh-compatible JSON."
+        }
       ],
       "checkout": [
-        {"name": "--recurse-submodules", "reason": "submodule checkout behavior is outside the selected #86 placeholder set"}
+        {
+          "name": "--recurse-submodules",
+          "reason": "submodule checkout behavior is outside the selected #86 placeholder set"
+        }
       ],
       "create": [
-        {"name": "--no-maintainer-edit", "reason": "maintainer edit controls are not implemented by GitCode-backed PR creation"},
-        {"name": "-p", "reason": "project selection is not implemented by gc pr create"},
-        {"name": "--recover", "reason": "draft recovery is not implemented by gc pr create"},
-        {"name": "-T", "reason": "template selection is not implemented by gc pr create"}
+        {
+          "name": "--no-maintainer-edit",
+          "reason": "maintainer edit controls are not implemented by GitCode-backed PR creation"
+        },
+        {
+          "name": "-p",
+          "reason": "project selection is not implemented by gc pr create"
+        },
+        {
+          "name": "--recover",
+          "reason": "draft recovery is not implemented by gc pr create"
+        },
+        {
+          "name": "-T",
+          "reason": "template selection is not implemented by gc pr create"
+        }
       ],
       "diff": [
-        {"name": "--color", "reason": "diff color rendering is outside the selected #86 placeholder set"},
-        {"name": "--web", "reason": "opening PR diff in browser is outside the selected #86 placeholder set"}
+        {
+          "name": "--color",
+          "reason": "diff color rendering is outside the selected #86 placeholder set"
+        },
+        {
+          "name": "--web",
+          "reason": "opening PR diff in browser is outside the selected #86 placeholder set"
+        }
       ],
       "list": [
-        {"name": "--app", "reason": "application filtering is not implemented by gc pr list"}
+        {
+          "name": "--app",
+          "reason": "application filtering is not implemented by gc pr list"
+        }
       ],
       "merge": [
-        {"name": "--disable-auto", "reason": "disabling an existing auto-merge request is not implemented by gc pr merge"},
-        {"name": "--match-head-commit", "reason": "head commit pinning is not implemented by gc pr merge"}
+        {
+          "name": "--disable-auto",
+          "reason": "disabling an existing auto-merge request is not implemented by gc pr merge"
+        },
+        {
+          "name": "--match-head-commit",
+          "reason": "head commit pinning is not implemented by gc pr merge"
+        }
       ]
     },
     "repo": {
       "clone": [
-        {"name": "-u", "reason": "direct gc preserves Git native upload-pack; parent registration uses the long flag only"}
+        {
+          "name": "-u",
+          "reason": "direct gc preserves Git native upload-pack; parent registration uses the long flag only"
+        }
       ],
       "create": [
-        {"name": "-h", "reason": "gc reserves -h for help; gc repo create exposes --homepage only"},
-        {"name": "--include-all-branches", "reason": "template repositories have no GitCode v5 equivalent"},
-        {"name": "--push", "reason": "local-repository push flows are not implemented by gc repo create"},
-        {"name": "-r", "reason": "remote setup depends on --source, which is not implemented"},
-        {"name": "--remote", "reason": "remote setup depends on --source, which is not implemented"},
-        {"name": "-s", "reason": "local-repository source flows are not implemented by gc repo create"},
-        {"name": "--source", "reason": "local-repository source flows are not implemented by gc repo create"},
-        {"name": "-t", "reason": "team access grants have no GitCode v5 equivalent"},
-        {"name": "--team", "reason": "team access grants have no GitCode v5 equivalent"},
-        {"name": "-p", "reason": "template repositories have no GitCode v5 equivalent"},
-        {"name": "--template", "reason": "template repositories have no GitCode v5 equivalent"}
+        {
+          "name": "-h",
+          "reason": "gc reserves -h for help; gc repo create exposes --homepage only"
+        },
+        {
+          "name": "--include-all-branches",
+          "reason": "template repositories have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--push",
+          "reason": "local-repository push flows are not implemented by gc repo create"
+        },
+        {
+          "name": "-r",
+          "reason": "remote setup depends on --source, which is not implemented"
+        },
+        {
+          "name": "--remote",
+          "reason": "remote setup depends on --source, which is not implemented"
+        },
+        {
+          "name": "-s",
+          "reason": "local-repository source flows are not implemented by gc repo create"
+        },
+        {
+          "name": "--source",
+          "reason": "local-repository source flows are not implemented by gc repo create"
+        },
+        {
+          "name": "-t",
+          "reason": "team access grants have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--team",
+          "reason": "team access grants have no GitCode v5 equivalent"
+        },
+        {
+          "name": "-p",
+          "reason": "template repositories have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--template",
+          "reason": "template repositories have no GitCode v5 equivalent"
+        }
       ],
       "edit": [
-        {"name": "-h", "reason": "gc reserves -h for help; gc repo edit exposes --homepage only"},
-        {"name": "--accept-visibility-change-consequences", "reason": "GitHub-specific visibility gate has no GitCode equivalent"},
-        {"name": "--add-topic", "reason": "GitCode v5 has no repository topics API"},
-        {"name": "--allow-forking", "reason": "fork permission controls have no GitCode v5 equivalent"},
-        {"name": "--allow-update-branch", "reason": "branch update controls have no GitCode v5 equivalent"},
-        {"name": "--delete-branch-on-merge", "reason": "merge behavior controls have no GitCode v5 equivalent"},
-        {"name": "--enable-advanced-security", "reason": "advanced security controls have no GitCode v5 equivalent"},
-        {"name": "--enable-auto-merge", "reason": "auto-merge controls have no GitCode v5 equivalent"},
-        {"name": "--enable-discussions", "reason": "discussions have no GitCode v5 equivalent"},
-        {"name": "--enable-merge-commit", "reason": "merge method controls have no GitCode v5 equivalent"},
-        {"name": "--enable-projects", "reason": "project toggles have no GitCode v5 equivalent"},
-        {"name": "--enable-rebase-merge", "reason": "merge method controls have no GitCode v5 equivalent"},
-        {"name": "--enable-secret-scanning", "reason": "secret scanning has no GitCode v5 equivalent"},
-        {"name": "--enable-secret-scanning-push-protection", "reason": "secret scanning has no GitCode v5 equivalent"},
-        {"name": "--enable-squash-merge", "reason": "merge method controls have no GitCode v5 equivalent"},
-        {"name": "--remove-topic", "reason": "GitCode v5 has no repository topics API"},
-        {"name": "--squash-merge-commit-message", "reason": "merge method controls have no GitCode v5 equivalent"},
-        {"name": "--template", "reason": "repository template toggles have no GitCode v5 equivalent"}
+        {
+          "name": "-h",
+          "reason": "gc reserves -h for help; gc repo edit exposes --homepage only"
+        },
+        {
+          "name": "--accept-visibility-change-consequences",
+          "reason": "GitHub-specific visibility gate has no GitCode equivalent"
+        },
+        {
+          "name": "--add-topic",
+          "reason": "GitCode v5 has no repository topics API"
+        },
+        {
+          "name": "--allow-forking",
+          "reason": "fork permission controls have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--allow-update-branch",
+          "reason": "branch update controls have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--delete-branch-on-merge",
+          "reason": "merge behavior controls have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--enable-advanced-security",
+          "reason": "advanced security controls have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--enable-auto-merge",
+          "reason": "auto-merge controls have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--enable-discussions",
+          "reason": "discussions have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--enable-merge-commit",
+          "reason": "merge method controls have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--enable-projects",
+          "reason": "project toggles have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--enable-rebase-merge",
+          "reason": "merge method controls have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--enable-secret-scanning",
+          "reason": "secret scanning has no GitCode v5 equivalent"
+        },
+        {
+          "name": "--enable-secret-scanning-push-protection",
+          "reason": "secret scanning has no GitCode v5 equivalent"
+        },
+        {
+          "name": "--enable-squash-merge",
+          "reason": "merge method controls have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--remove-topic",
+          "reason": "GitCode v5 has no repository topics API"
+        },
+        {
+          "name": "--squash-merge-commit-message",
+          "reason": "merge method controls have no GitCode v5 equivalent"
+        },
+        {
+          "name": "--template",
+          "reason": "repository template toggles have no GitCode v5 equivalent"
+        }
       ],
       "fork": [
-        {"name": "--remote", "reason": "local remote rewiring is not implemented by gc repo fork"},
-        {"name": "--remote-name", "reason": "local remote rewiring is not implemented by gc repo fork"}
+        {
+          "name": "--remote",
+          "reason": "local remote rewiring is not implemented by gc repo fork"
+        },
+        {
+          "name": "--remote-name",
+          "reason": "local remote rewiring is not implemented by gc repo fork"
+        }
       ],
       "list": [
-        {"name": "--topic", "reason": "GitCode v5 has no repository topics API"}
+        {
+          "name": "--topic",
+          "reason": "GitCode v5 has no repository topics API"
+        }
       ],
       "sync": [
-        {"name": "-b", "reason": "GitCode fork sync has no branch selection"},
-        {"name": "--branch", "reason": "GitCode fork sync has no branch selection"},
-        {"name": "--force", "reason": "GitCode fork sync has no force mode"},
-        {"name": "-s", "reason": "GitCode fork sync always uses the upstream parent"},
-        {"name": "--source", "reason": "GitCode fork sync always uses the upstream parent"}
+        {
+          "name": "-b",
+          "reason": "GitCode fork sync has no branch selection"
+        },
+        {
+          "name": "--branch",
+          "reason": "GitCode fork sync has no branch selection"
+        },
+        {
+          "name": "--force",
+          "reason": "GitCode fork sync has no force mode"
+        },
+        {
+          "name": "-s",
+          "reason": "GitCode fork sync always uses the upstream parent"
+        },
+        {
+          "name": "--source",
+          "reason": "GitCode fork sync always uses the upstream parent"
+        }
       ],
       "view": [
-        {"name": "-b", "reason": "per-branch README selection is not implemented by gc repo view"},
-        {"name": "--branch", "reason": "per-branch README selection is not implemented by gc repo view"}
+        {
+          "name": "-b",
+          "reason": "per-branch README selection is not implemented by gc repo view"
+        },
+        {
+          "name": "--branch",
+          "reason": "per-branch README selection is not implemented by gc repo view"
+        }
       ]
     }
   },
@@ -225,10 +457,6 @@
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
           },
-          "config": {
-            "category": "deferred",
-            "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
-          },
           "copilot": {
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
@@ -238,10 +466,6 @@
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
           },
           "gpg-key": {
-            "category": "deferred",
-            "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
-          },
-          "licenses": {
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
           },
@@ -290,6 +514,11 @@
             "category": "extension",
             "reason": "gc offers an explicit version subcommand in addition to --version.",
             "value": "Show cli version"
+          },
+          "help": {
+            "category": "extension",
+            "reason": "Show help topics explicitly.",
+            "value": "Show command help or a help topic"
           }
         },
         "changed_commands": {
@@ -592,7 +821,10 @@
           "--scope": {
             "category": "extension",
             "reason": "Direct gc can select one GitCode personal PR queue.",
-            "value": {"target": "--scope", "takes_value": true}
+            "value": {
+              "target": "--scope",
+              "takes_value": true
+            }
           }
         },
         "gc_invariants": {

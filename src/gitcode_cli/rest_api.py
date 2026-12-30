@@ -344,6 +344,7 @@ def _read(
     *,
     runs: _RunsPagination | None = None,
     strict_json: bool = False,
+    allow_empty_200: bool = False,
 ) -> tuple[Page, int, bytes]:
     status = response.status_code
     if runs is not None:
@@ -363,6 +364,9 @@ def _read(
     if method == "HEAD" or status in {204, 205, 304}:
         return Page(status, headers, None, False), 0, b""
     raw = _checked_size(response, remaining, uncertain)
+    # Dashboard endpoint 248 explicitly returns HTTP 200 without a JSON document.
+    if allow_empty_200 and not raw and status == 200 and method == "PUT":
+        return Page(status, headers, None, False), 0, b""
     try:
         if runs is not None:
             data = json.loads(
@@ -456,6 +460,7 @@ def fetch(
     *,
     repo_scope: tuple[str, str] | None = None,
     strict_json: bool = False,
+    allow_empty_200: bool = False,
 ) -> list[Page]:
     url, params = _request_target(endpoint, version, query, token)
     if method not in READ_METHODS | {"POST", "PUT", "PATCH", "DELETE"} or (paginate and method != "GET"):
@@ -482,7 +487,15 @@ def fetch(
                 with client.stream(
                     method, url, params=params, headers=request_headers, content=body, follow_redirects=False
                 ) as response:
-                    page, used, digest = _read(response, method, token, remaining, runs=runs, strict_json=strict_json)
+                    page, used, digest = _read(
+                        response,
+                        method,
+                        token,
+                        remaining,
+                        runs=runs,
+                        strict_json=strict_json,
+                        allow_empty_200=allow_empty_200,
+                    )
                 remaining -= used
                 if not paginate:
                     return [page]

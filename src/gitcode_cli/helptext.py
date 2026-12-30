@@ -8,12 +8,124 @@ import click
 
 LEARN_MORE_LINES = [
     "Use `gc <command> <subcommand> --help` for more information about a command.",
+    "See `gc help reference` for all commands and `gc help exit-codes` for exit status.",
 ]
+
+# Shared wording for repeated options. A command-specific description always wins.
+_COMMON_HELP = {
+    "--add-assignee": "Assign a user by login.",
+    "--add-label": "Add a label by name.",
+    "--add-reviewer": "Request review from a user.",
+    "--agent": "Select the target agent.",
+    "--all": "Include all entries.",
+    "--allow-hidden-dirs": "Include hidden directories.",
+    "--archive": "Select a source archive format.",
+    "--assignee": "Select a user by login.",
+    "--attach": "Attach a file.",
+    "--author": "Filter by author login.",
+    "--base": "Select the base branch.",
+    "--body": "Supply the body text.",
+    "--body-file": "Read the body from a file or '-' for stdin.",
+    "--branch": "Select a branch.",
+    "--category": "Select a discussion category.",
+    "--clobber": "Overwrite existing entries.",
+    "--comment": "Provide a comment.",
+    "--commit": "Select a commit by SHA.",
+    "--commit-id": "Specify the commit SHA.",
+    "--create-if-none": "Create a comment if no previous comment exists.",
+    "--delete-last": "Delete your most recent comment.",
+    "--dir": "Select the destination directory.",
+    "--draft": "Select draft pull requests.",
+    "--dry-run": "Preview the operation without applying changes.",
+    "--edit-last": "Edit your most recent comment.",
+    "--editor": "Open the text editor.",
+    "--event": "Filter by triggering event.",
+    "--fix": "Apply the requested fix.",
+    "--force": "Force the operation.",
+    "--from-local": "Use a local source directory.",
+    "--head": "Select the source branch.",
+    "--jq": "Filter JSON output using a jq expression.",
+    "--json": "Output JSON using the selected fields.",
+    "--label": "Select a label by name.",
+    "--limit": "Maximum number of results.",
+    "--milestone": "Select a milestone.",
+    "--name": "Specify the name.",
+    "--offset": "Skip this many entries.",
+    "--order": "Choose the sort direction.",
+    "--output": "Write output to this destination.",
+    "--owner": "Select the owner.",
+    "--page": "Page number to fetch.",
+    "--path": "Specify the repository-relative path.",
+    "--per-page": "Number of results per page.",
+    "--reason": "Specify the reason.",
+    "--remove-assignee": "Remove an assignee by login.",
+    "--remove-label": "Remove a label by name.",
+    "--remove-reviewer": "Remove a review request.",
+    "--repo": "Select another repository using the [HOST/]OWNER/REPO format.",
+    "--restore-version": "Restore a previous version.",
+    "--scan-limit": "Maximum number of records to inspect.",
+    "--scope": "Choose the scope.",
+    "--search": "Filter results by search query.",
+    "--skip-existing": "Skip files that already exist.",
+    "--sort": "Select a sort field.",
+    "--state": "Filter by state.",
+    "--tag": "Select a tag.",
+    "--template": "Format JSON output using a template; see gc help formatting.",
+    "--title": "Specify the title.",
+    "--type": "Select a type.",
+    "--unpin": "Remove the pin.",
+    "--version": "Select a version.",
+    "--web": "Open in the web browser.",
+    "--yes": "Skip confirmation.",
+}
 
 
 class GCSectionCommand(click.Command):
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        return super().parse_args(ctx, _boolean_arguments(self, ctx, args))
+
     def get_help(self, ctx: click.Context) -> str:
         return _render_help(self, ctx)
+
+
+def _boolean_arguments(command: click.Command, ctx: click.Context, args: list[str]) -> list[str]:
+    """Translate gh boolean values without rewriting option operands or forwarded Git argv."""
+    if not any(arg.endswith(("=true", "=false")) for arg in args):
+        return args
+    options = {
+        name: param
+        for param in command.params
+        if isinstance(param, click.Option)
+        for name in param.opts + param.secondary_opts
+    }
+    result: list[str] = []
+    operands = 0
+    seen: set[click.Option] = set()
+    for index, original in enumerate(args):
+        arg = original
+        if operands:
+            operands -= 1
+        elif arg == "--" or (not ctx.allow_interspersed_args and not arg.startswith("-")):
+            return result + args[index:]
+        elif arg.startswith("-"):
+            name, equals, value = arg.partition("=")
+            option = options.get(name)
+            if option is None:
+                # Compact short options can consume the next token. Leave the remainder intact.
+                return result + args[index:]
+            if not option.is_flag:
+                operands = option.nargs if not equals else 0
+            elif option.is_bool_flag and value in {"true", "false"}:
+                opposite = option.opts if name in option.secondary_opts else option.secondary_opts
+                if value == "true":
+                    arg = name
+                elif opposite:
+                    arg = opposite[0]
+                elif option not in seen and not option.required and option.get_default(ctx) is False:
+                    continue
+            seen.add(option)
+        result.append(arg)
+    return result
 
 
 class GCSectionGroup(click.Group):
@@ -93,11 +205,11 @@ def _usage_line(command: click.Command, ctx: click.Context) -> str:
 
 
 def _display_command_path(ctx: click.Context) -> str:
-    parts = ctx.command_path.split()
-    if not parts:
-        return "gc"
-    parts[0] = "gc"
-    return " ".join(parts)
+    parts = []
+    while ctx.parent is not None:
+        parts.append(ctx.info_name or ctx.command.name or "")
+        ctx = ctx.parent
+    return " ".join(["gc", *reversed(parts)])
 
 
 def _argument_metavar(param: click.Argument, ctx: click.Context) -> str:
@@ -122,7 +234,7 @@ def _command_sections(command: click.Group) -> list[tuple[str, list[tuple[str, s
             section_rows: list[tuple[str, str]] = []
             for name in names:
                 subcommand = command.get_command(click.Context(command), name)
-                if subcommand is None:
+                if subcommand is None or subcommand.hidden:
                     continue
                 section_rows.append((f"{name}:", _command_summary(subcommand)))
             if section_rows:
@@ -133,7 +245,7 @@ def _command_sections(command: click.Group) -> list[tuple[str, list[tuple[str, s
     rows: list[tuple[str, str]] = []
     for name in command.list_commands(click.Context(command)):
         subcommand = command.get_command(click.Context(command), name)
-        if subcommand is None or id(subcommand) in seen:
+        if subcommand is None or subcommand.hidden or id(subcommand) in seen:
             continue
         seen.add(id(subcommand))
         rows.append((f"{name}:", _command_summary(subcommand)))
@@ -157,7 +269,11 @@ def _flag_rows(command: click.Command, ctx: click.Context) -> list[tuple[str, st
         record = param.get_help_record(ctx)
         if record is None:
             continue
-        rows.append(record)
+        label, description = record
+        if not param.help:
+            hint = next((_COMMON_HELP[name] for name in param.opts if name in _COMMON_HELP), "")
+            description = f"{hint} {description}".strip()
+        rows.append((label, description))
     return rows
 
 
@@ -177,8 +293,7 @@ def _inherited_flag_rows(command: click.Command, ctx: click.Context) -> list[tup
             if record is None:
                 continue
             rows.append(record)
-    if not rows or isinstance(command, click.Group):
-        rows.append(("--help", "Show help for command"))
+    rows.append(("--help", "Show help for command"))
     return rows
 
 
@@ -188,6 +303,8 @@ def _inherited_option_names(ctx: click.Context) -> set[str]:
     names: set[str] = set()
     for param in ctx.parent.command.get_params(ctx.parent):
         if not isinstance(param, click.Option) or param.hidden:
+            continue
+        if isinstance(ctx.command, click.Group) and "--help" not in param.opts:
             continue
         names.update(param.opts)
         names.update(param.secondary_opts)

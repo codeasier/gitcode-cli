@@ -8,12 +8,13 @@ import sys
 import click
 
 from ..compat import CompatStatus, iter_entries, render_markdown_report, statistics
-from ..helptext import set_gc_help
+from ..helptext import GCSectionGroup, set_gc_help
 from ..utils import safe_echo
 
 
 @click.group(
     "compat",
+    cls=GCSectionGroup,
     short_help="Inspect gc ↔ gh compatibility status",
     help="Inspect the authoritative gh-compatibility registry used to track issue #68.",
 )
@@ -30,7 +31,7 @@ def compat_group() -> None:
         "run; do not edit it by hand."
     ),
 )
-@click.option("--stdout", "to_stdout", is_flag=True, help="Write Markdown to stdout instead of disk.")
+@click.option("--stdout", "to_stdout", is_flag=True, help="Write only the Markdown report, without a stderr hint.")
 def compat_report(to_stdout: bool) -> None:
     markdown = render_markdown_report()
     if to_stdout:
@@ -59,11 +60,17 @@ def compat_stats() -> None:
     short_help="List entries (one per line)",
     help=(
         "List all registry entries. By default only pending and unsupported "
-        "entries are shown; pass --all to include everything."
+        "entries and missing commands or flags are shown; pass --all to include everything."
     ),
 )
 @click.option("--all", "show_all", is_flag=True, help="Show every entry, not just open work.")
-@click.option("--status", "status_filter", multiple=True, help="Filter by status (repeatable).")
+@click.option(
+    "--status",
+    "status_filter",
+    type=click.Choice([s.value for s in CompatStatus]),
+    multiple=True,
+    help="Filter by status (repeatable).",
+)
 def compat_list(show_all: bool, status_filter: tuple[str, ...]) -> None:
     statuses = tuple(CompatStatus(s) for s in status_filter) if status_filter else None
     if statuses is None and not show_all:

@@ -1,22 +1,36 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+import tempfile
 import webbrowser
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import click
 
+from .config import get_setting, program_args
 from .repo import parse_resource_url, validate_gitcode_repo
 
 if TYPE_CHECKING:
     from .services import PullRequestService
 
 
+def require_prompt(hint: str = "Supply the required options explicitly.") -> None:
+    if get_setting("prompt") == "disabled":
+        raise click.ClickException(f"Interactive prompts are disabled. {hint}")
+
+
+def confirm(text: str, **options: Any) -> bool:
+    require_prompt()
+    return click.confirm(text, **options)
+
+
 def prompt_if_missing(value: str | None, prompt_text: str, hide_input: bool = False) -> str:
     """If value is None or empty, use click.prompt interactively."""
     if not value:
+        require_prompt()
         return click.prompt(prompt_text, hide_input=hide_input)
     return value
 
@@ -67,9 +81,40 @@ def read_template_file(path: str) -> str:
         raise click.ClickException(f"Template file not found: {path}") from exc
 
 
+def _run_program(key: str, args: list[str], target: str) -> None:
+    env = {name: value for name, value in os.environ.items() if name != "GC_TOKEN"}
+    try:
+        subprocess.run([*args, target], env=env, check=True)
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        raise click.ClickException(f"Unable to run the configured {key}.") from None
+
+
+def edit_text(text: str | None = None) -> str | None:
+    """Preserve Click defaults unless an editor was explicitly configured."""
+    args = program_args("editor", get_setting("editor"))
+    if not args:
+        return click.edit() if text is None else click.edit(text)
+    with tempfile.TemporaryDirectory(prefix="gc-edit-") as directory:
+        path = Path(directory) / "body.txt"
+        initial = text or ""
+        path.write_text(initial, encoding="utf-8")
+        _run_program("editor", args, str(path))
+        try:
+            edited = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            raise click.ClickException("Unable to read the edited text.") from None
+        return edited if edited != initial else None
+
+
 def open_in_browser(url: str) -> None:
-    """Open URL in default browser."""
-    webbrowser.open(url)
+    """Open URL with the configured browser or the platform default."""
+    args = program_args("browser", get_setting("browser"))
+    if not args:
+        webbrowser.open(url)
+        return
+    if not url.startswith(("https://", "http://")) or not url.isprintable():
+        raise click.ClickException("Expected an HTTP or HTTPS URL.")
+    _run_program("browser", args, url)
 
 
 def safe_number(item: Any, fallback: int | str) -> int | str:

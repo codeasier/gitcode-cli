@@ -15,7 +15,8 @@ from gitcode_cli.compat import (
 
 def test_statistics_groups_by_top_level_command() -> None:
     stats = statistics()
-    assert set(stats.keys()) == {
+    assert set(stats) == {entry.command.split()[0] for entry in iter_entries()}
+    assert set(stats.keys()) >= {
         "auth",
         "issue",
         "pr",
@@ -51,6 +52,11 @@ def test_statistics_total_matches_iter_entries() -> None:
     stats = statistics()
     total = sum(sum(bucket.values()) for bucket in stats.values())
     assert total == sum(1 for _ in iter_entries())
+    totals = render_markdown_report().strip().splitlines()[-1].replace("**", "").split("|")
+    assert [int(value) for value in totals[2:-1]] == [
+        *(len(list(iter_entries(statuses=[status]))) for status in CompatStatus),
+        total,
+    ]
 
 
 def test_render_markdown_report_includes_legend_and_sections() -> None:
@@ -85,7 +91,7 @@ def test_iter_entries_filters_by_group() -> None:
     auth_entries = list(iter_entries(groups=["auth"]))
     issue_entries = list(iter_entries(groups=["issue"]))
     assert all(e.command.startswith("auth ") for e in auth_entries)
-    assert all(e.command.startswith("issue ") for e in issue_entries)
+    assert all(e.command.split()[0] == "issue" for e in issue_entries)
     assert auth_entries and issue_entries
 
 
@@ -105,20 +111,7 @@ def test_gc_compat_stats_runs_as_json() -> None:
     result = CliRunner().invoke(main, ["compat", "stats"])
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
-    assert set(payload.keys()) == {
-        "auth",
-        "issue",
-        "pr",
-        "repo",
-        "api",
-        "release",
-        "search",
-        "label",
-        "org",
-        "discussion",
-        "run",
-        "workflow",
-    }
+    assert payload == statistics()
 
 
 def test_gc_compat_list_filters_pending() -> None:

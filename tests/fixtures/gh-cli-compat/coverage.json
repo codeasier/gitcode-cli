@@ -266,10 +266,6 @@
           "aliases": []
         },
         "missing_commands": {
-          "browse": {
-            "category": "deferred",
-            "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
-          },
           "codespace": {
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
@@ -327,10 +323,6 @@
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
           },
           "ssh-key": {
-            "category": "deferred",
-            "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
-          },
-          "status": {
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
           },
@@ -401,6 +393,11 @@
             "category": "semantics",
             "reason": "gc authentication stores a GitCode token; it does not configure native Git credentials.",
             "value": "Authenticate cli with platform"
+          },
+          "status": {
+            "category": "wording",
+            "reason": "Concise description of personal status.",
+            "value": "Show your platform work across repositories"
           }
         },
         "additional_flags": {

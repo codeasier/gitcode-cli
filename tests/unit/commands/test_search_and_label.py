@@ -100,6 +100,102 @@ def test_search_issues_repo_state(run):
         )
 
 
+def test_local_repository_filters_before_limit(run):
+    client, invoke = run
+    repo = {
+        "id": 42,
+        "full_name": "team/repo",
+        "name": "Example",
+        "stargazers_count": 10,
+        "forks_count": 3,
+        "public": True,
+        "language": "Go",
+        "owner": {"login": "team"},
+        "license": "MIT",
+        "status": "close",
+        "has_issue": 1,
+        "has_wiki": False,
+        "created_at": "2026-01-01T12:00:00Z",
+    }
+    client.get.side_effect = [[{**repo, "id": i, "stargazers_count": 9} for i in range(20)], [repo]]
+    args = "repos example --stars >=10 --forks 2..3 --owner other --owner team --archived --license mit"
+    args += " --visibility public --created 2026-01-01..* --match name -L 1"
+    result = invoke(["search", *args.split(), "--json", "id,visibility,isArchived,language,hasIssues,hasWiki,owner"])
+    assert result.exit_code == 0, result.output
+    (row,) = json.loads(result.output)
+    assert row["id"] == 42 and row["visibility"] == "public" and row["isArchived"]
+    assert row["hasIssues"] and not row["hasWiki"] and row["owner"]["login"] == "team"
+    assert client.get.call_args_list == [
+        call("/search/repositories", params={"page": n, "per_page": 20, "q": "example"}) for n in (1, 2)
+    ]
+
+
+def test_local_issue_filters(run):
+    client, invoke = run
+    row = {"repository": {"full_name": "team/r"}, "comments": 2, "labels": [{"name": "Bug"}, "api"]}
+    client.get.return_value = [{**row, "id": 1}, {**row, "id": 2, "comments": 0}, {**row, "id": 3, "labels": []}]
+    args = "issues q --search-type lexical -R a/b -R team/r --owner team --comments >0 --label bug,API"
+    result = invoke(["search", *args.split(), "--json", "id,isPullRequest"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == [{"id": 1, "isPullRequest": False}]
+    client.get.assert_called_once_with("/search/issues", params={"q": "q", "page": 1, "per_page": 50})
+
+
+def test_pr_filter_without_query_omits_q_and_honors_page_budget(run, monkeypatch):
+    client, invoke = run
+    monkeypatch.setattr("gitcode_cli.services.search.MAX_PAGES", 1)
+    assert invoke(["search", "prs"]).exit_code == 2
+    assert invoke(["search", "prs", "--match", "title"]).exit_code == 2
+    client.get.assert_not_called()
+    rows = [{"id": str(i), "state": "closed"} for i in range(10)]
+    client.get.return_value = _typed_page(1, 10, 11, rows)
+    result = invoke(["search", "prs", "--state", "open", "--json", "id"])
+    assert result.exit_code == 1 and "page limit" in result.output
+    client.get.assert_called_once_with("/search", params={"type": "pullrequest", "p": 1, "pp": 10})
+
+
+def test_pr_filters_scan_until_first_match(run):
+    client, invoke = run
+    hit = {
+        "id": "hit",
+        "state": "merged",
+        "author": {"username": "alice"},
+        "source_branch": "feature",
+        "target_branch": "main",
+        "path_with_namespace": "team/app",
+        "updated_at": "2026-01-02 13:00:00",
+        "title": "Example",
+        "labels": [],
+    }
+    misses = [{**hit, "id": str(i), "state": "open"} for i in range(10)]
+    client.get.side_effect = [_typed_page(1, 10, 11, misses), _typed_page(2, 10, 11, [hit])]
+    args = "prs example --merged --state closed --author Alice -H feature -B main -R team/app --no-label"
+    args += " --updated >=2026-01-02 --match title,body -L 1 --json id,isPullRequest"
+    result = invoke(["search", *args.split()])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == [{"id": "hit", "isPullRequest": True}]
+    assert client.get.call_args_list == [
+        call("/search", params={"type": "pullrequest", "q": "example", "p": n, "pp": 10}) for n in (1, 2)
+    ]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        "repos q --stars 1..0",
+        "repos q --match readme",
+        "issues q --label bug --no-label",
+        "issues q --created 2025-02-29",
+        "prs q --author @me",
+        "issues q --search-type semantic",
+    ],
+)
+def test_bad_local_filters_do_not_read(run, args):
+    client, invoke = run
+    assert invoke(["search", *args.split()]).exit_code == 2
+    client.get.assert_not_called()
+
+
 def test_search_users_template(run):
     client, invoke = run
     client.get.return_value = [{"id": "u", "login": "someone", "html_url": "https://gitcode.com/someone"}]
@@ -115,7 +211,7 @@ def test_search_users_template(run):
     "args",
     [
         ["search", "issues", "foo", "-R", "github.com/o/r"],
-        ["search", "issues", "foo", "-R", "a/b", "-R", "b/c"],
+        ["search", "issues", "foo", "-R", "a/b", "-R", "b/"],
         ["search", "repos", "stars:>5"],
         ["search", "repos", "query", "--include-forks", "only"],
         ["search", "repos", "query", "--include-forks"],
@@ -126,14 +222,14 @@ def test_search_users_template(run):
         ["search", "issues", "query", "--sort", "watches"],
         ["search", "users", "query", "--sort", "watches"],
         ["search", "prs", "query", "--sort", "watches"],
-        ["search", "repos", "foo", "--owner", "a", "--owner", "b"],
+        ["search", "repos", "foo", "--owner", "a", "--owner", ""],
         ["search", "users", "foo", "--json", "unknown"],
         ["search", "repos", "foo", "-L", "2001"],
         ["search", "issues", "foo", "-q", "."],
         ["search", "users", "foo", "--json", "id", "-q", ".", "-t", "{{.id}}"],
         ["-R", "a/b", "search", "users", "x"],
         ["search", "issues", "  "],
-        ["search", "issues", "x", "--include-prs"],
+        ["search", "issues", "x", "--include-prs", "--sort", "created"],
     ],
 )
 def test_invalid_search_flags_never_request(run, args):
@@ -392,8 +488,8 @@ def test_search_prs_paginates_and_projects(run):
 @pytest.mark.parametrize(
     "args",
     [
-        ["query", "--state", "open"],
-        ["query", "-R", "o/r"],
+        ["query", "--state", "open", "--merged"],
+        ["query", "-R", "github.com/o/r"],
         ["repo:o/r", "query"],
         ["query", "-L", "1001"],
     ],

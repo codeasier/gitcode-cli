@@ -12,6 +12,8 @@ gc label clone OWNER/SOURCE -R OWNER/DESTINATION
 gc label delete defect -R OWNER/REPO
 ```
 
+`list --web` opens GitCode Issues; select Labels there. Use `--jq` or `--template` with `--json` for formatted lists.
+
 Lists filter by a case-insensitive substring of the name. The API provides a
 name and color, not a description. For existing labels, `create --force`
 updates the color only if one was explicitly supplied. The default clone

@@ -141,12 +141,18 @@ ENTRIES: list[CompatEntry] = [
         "Best match, updated, stars, and forks only; no watch-count or help-wanted-issues sort.",
         proxy_allowed=False,
     ),
-    _e("search issues", None, CompatStatus.IMPLEMENTED, "GitCode global issue keyword search.", proxy_allowed=False),
+    _e(
+        "search issues",
+        None,
+        CompatStatus.IMPLEMENTED,
+        "Global keyword search or one explicit repository without keywords (5 pages of 50 issues).",
+        proxy_allowed=False,
+    ),
     _e(
         "search prs",
         None,
         CompatStatus.IMPLEMENTED,
-        "Global PR keyword search, not gh qualifiers.",
+        "Optional keyword with local filters on up to 100 pages. Raw qualifiers unavailable.",
         proxy_allowed=False,
     ),
     _e(
@@ -157,20 +163,228 @@ ENTRIES: list[CompatEntry] = [
         proxy_allowed=False,
         gc_extension=True,
     ),
-    _e("search code", None, CompatStatus.NOT_IN_CLI, "No documented global code-search endpoint.", proxy_allowed=False),
+    _e(
+        "search code",
+        None,
+        CompatStatus.IMPLEMENTED,
+        "One explicit repository; default branch, 10 tree pages and 30 UTF-8 files up to 1 MiB each.",
+        proxy_allowed=False,
+    ),
     _e(
         "search commits",
         None,
-        CompatStatus.NOT_IN_CLI,
-        "No documented global commit-search endpoint.",
+        CompatStatus.IMPLEMENTED,
+        "One explicit repository; default branch, at most 5 pages of 50 commits.",
         proxy_allowed=False,
     ),
-    _e("label list", None, CompatStatus.IMPLEMENTED, "GitCode repository task labels.", proxy_allowed=False),
+    *[
+        _e(command, flag, CompatStatus.IMPLEMENTED, "Bounded single-repository search.", proxy_allowed=False)
+        for command in ("search code", "search commits")
+        for flag in ("-R/--repo", "--owner", "-L/--limit", "--json", "-q/--jq", "-t/--template")
+    ],
+    *[
+        _e(command, "-w/--web", CompatStatus.IMPLEMENTED, "Open the first local match.", proxy_allowed=False)
+        for command in ("search code", "search commits")
+    ],
+    _e("search code", "--language", CompatStatus.IMPLEMENTED, "Known extensions only.", proxy_allowed=False),
+    _e("search code", "--size", CompatStatus.IMPLEMENTED, "Verified blob bytes / 1024.", proxy_allowed=False),
+    _e(
+        "search commits",
+        "--tree",
+        CompatStatus.IMPLEMENTED,
+        "Requires commit.tree.sha; 10 extra reads.",
+        proxy_allowed=False,
+    ),
+    _e("search commits", "--visibility", CompatStatus.IMPLEMENTED, "Verified repository flags.", proxy_allowed=False),
+    *[
+        _e("search code", flag, CompatStatus.IMPLEMENTED, "Regular files only.", proxy_allowed=False)
+        for flag in ("--extension", "--filename", "--match")
+    ],
+    *[
+        _e("search commits", flag, CompatStatus.IMPLEMENTED, "Local default-branch window.", proxy_allowed=False)
+        for flag in (
+            "--author",
+            "--author-name",
+            "--author-email",
+            "--author-date",
+            "--committer",
+            "--committer-name",
+            "--committer-email",
+            "--committer-date",
+            "--hash",
+            "--parent",
+            "--merge",
+            "--sort",
+            "--order",
+        )
+    ],
+    *[
+        _e(command, flag, CompatStatus.IMPLEMENTED, note, proxy_allowed=False, gc_extension=command == "search users")
+        for command in ("search repos", "search issues", "search prs", "search users")
+        for flag, note in (
+            ("-L/--limit", "Default 30; applied after filtering within 100 API pages."),
+            ("--order", "GitCode asc or desc."),
+            ("--json", "Selected documented search fields."),
+            ("-q/--jq", "Requires --json."),
+            ("-t/--template", "Requires --json."),
+        )
+    ],
+    *[
+        _e(command, flag, CompatStatus.IMPLEMENTED, note, proxy_allowed=False)
+        for command in ("search repos", "search issues", "search prs")
+        for flag, note in (
+            ("--owner", "One native repository owner or local path matching."),
+            ("--created", "Local API calendar date comparison or range."),
+            ("--updated", "Local API calendar date comparison or range."),
+            ("--match", "Literal phrase in name/description or title/body of keyword hits."),
+            ("-w/--web", "General GitCode keyword search page, without filters."),
+        )
+    ],
+    *[
+        _e(command, flag, CompatStatus.IMPLEMENTED, note, proxy_allowed=False)
+        for command in ("search issues", "search prs")
+        for flag, note in (
+            ("-R/--repo", "Single issue repository server-side; otherwise local path matching."),
+            ("--sort", "Best match, created or updated."),
+            ("--state", "Open or closed; closed includes merged PRs."),
+            ("--comments", "Local count comparison or range."),
+            ("--label", "Require all specified labels in indexed results."),
+            ("--no-label", "Local label check."),
+            ("--assignee", "Explicit repository detail, up to 30 lookups."),
+            ("--no-assignee", "Verified empty assignees in repository detail."),
+            ("--milestone", "Exact title in repository detail."),
+            ("--no-milestone", "Verified null milestone in repository detail."),
+            ("--closed", "Repository close date; issue finished_at fallback."),
+            ("--mentions", "Literal @login in title or body only."),
+            ("--commenter", "Explicit repository; up to 2 comment pages per hit, including PR replies."),
+            ("--involves", "Author, assignee, commenter or literal mention; 30 shared detail/comment requests."),
+            ("--language", "Explicit repository primary language."),
+            ("--visibility", "Explicit repository visibility."),
+            ("--archived", "Explicit repository archive marker."),
+        )
+    ],
+    _e("search issues", "--search-type", CompatStatus.IMPLEMENTED, "Lexical only.", proxy_allowed=False),
+    _e("search issues", "--author", CompatStatus.IMPLEMENTED, "Explicit repository detail.", proxy_allowed=False),
+    _e("search issues", "--include-prs", CompatStatus.IMPLEMENTED, "Interleaved best matches.", proxy_allowed=False),
+    _e("search prs", "--draft", CompatStatus.IMPLEMENTED, "Explicit repository detail.", proxy_allowed=False),
+    _e("search prs", "--merged-at", CompatStatus.IMPLEMENTED, "Explicit repository detail.", proxy_allowed=False),
+    _e("search repos", "--topic", CompatStatus.IMPLEMENTED, "GitCode project labels.", proxy_allowed=False),
+    _e("search repos", "--number-topics", CompatStatus.IMPLEMENTED, "Project label count.", proxy_allowed=False),
+    _e("search repos", "--language", CompatStatus.IMPLEMENTED, proxy_allowed=False),
+    _e(
+        "search users",
+        "--sort",
+        CompatStatus.IMPLEMENTED,
+        "Best match or joined.",
+        gc_extension=True,
+        proxy_allowed=False,
+    ),
+    *[
+        _e("search repos", flag, CompatStatus.IMPLEMENTED, "Local filter on indexed repositories.", proxy_allowed=False)
+        for flag in ("--stars", "--forks", "--license", "--visibility", "--archived")
+    ],
+    *[
+        _e("search prs", flag, CompatStatus.IMPLEMENTED, "Local filter on indexed PRs.", proxy_allowed=False)
+        for flag in ("--author", "-B/--base", "-H/--head", "--merged")
+    ],
+    *[
+        _e(command, flag, CompatStatus.NOT_IN_CLI, "No equivalent GitCode search contract.", proxy_allowed=False)
+        for command, flags in (
+            ("search repos", "--followers --good-first-issues --help-wanted-issues"),
+            ("search prs", "--checks --review --review-requested --reviewed-by"),
+            *[
+                (
+                    command,
+                    "--app --interactions --locked --no-project --project --reactions --team-mentions",
+                )
+                for command in ("search issues", "search prs")
+            ],
+        )
+        for flag in flags.split()
+    ],
+    _e("search repos", "--size", CompatStatus.NOT_IN_CLI, "No verified repository size unit.", proxy_allowed=False),
+    _e(
+        "status",
+        None,
+        CompatStatus.IMPLEMENTED,
+        "Assigned open issues (first 100), assigned and review PRs, unread notifications (first 100 per type).",
+        proxy_allowed=False,
+    ),
+    _e("status", "-o/--org", CompatStatus.IMPLEMENTED, "Local organization path filter.", proxy_allowed=False),
+    _e("status", "-e/--exclude", CompatStatus.IMPLEMENTED, "Local OWNER/REPO exclusions.", proxy_allowed=False),
+    _e(
+        "browse",
+        None,
+        CompatStatus.IMPLEMENTED,
+        "GitCode web links; numbers select issues, !NUMBER selects a PR. Directories require a trailing slash.",
+        proxy_allowed=False,
+    ),
+    _e("browse", "--repo", CompatStatus.IMPLEMENTED, aliases=("-R",), proxy_allowed=False),
+    _e("browse", "--branch", CompatStatus.IMPLEMENTED, aliases=("-b",), proxy_allowed=False),
+    _e("browse", "--commit", CompatStatus.IMPLEMENTED, "Explicit SHA only.", aliases=("-c",), proxy_allowed=False),
+    _e("browse", "--no-browser", CompatStatus.IMPLEMENTED, aliases=("-n",), proxy_allowed=False),
+    _e("browse", "--releases", CompatStatus.IMPLEMENTED, aliases=("-r",), proxy_allowed=False),
+    _e("browse", "--settings", CompatStatus.IMPLEMENTED, aliases=("-s",), proxy_allowed=False),
+    _e("browse", "--wiki", CompatStatus.IMPLEMENTED, aliases=("-w",), proxy_allowed=False),
+    _e("browse", "--actions", CompatStatus.IMPLEMENTED, "GitCode Actions tab.", aliases=("-a",), proxy_allowed=False),
+    _e(
+        "browse",
+        "--projects",
+        CompatStatus.IMPLEMENTED,
+        "Organization boards only.",
+        aliases=("-p",),
+        proxy_allowed=False,
+    ),
+    _e("browse", "--blame", CompatStatus.IMPLEMENTED, "Open the file, then select Blame.", proxy_allowed=False),
+    _e("label list", None, CompatStatus.IMPLEMENTED, "GitCode repository task labels; alias: ls.", proxy_allowed=False),
+    _e("label list", "--limit", CompatStatus.IMPLEMENTED, aliases=("-L",), proxy_allowed=False),
+    _e("label list", "--search", CompatStatus.IMPLEMENTED, "Name only.", aliases=("-S",), proxy_allowed=False),
+    _e("label list", "--sort", CompatStatus.IMPLEMENTED, "Name only; cannot combine with search.", proxy_allowed=False),
+    _e("label list", "--order", CompatStatus.IMPLEMENTED, "Requires --sort name.", proxy_allowed=False),
+    _e("label list", "--json", CompatStatus.IMPLEMENTED, "id, name and color only.", proxy_allowed=False),
+    _e("label list", "--jq", CompatStatus.IMPLEMENTED, aliases=("-q",), proxy_allowed=False),
+    _e("label list", "--template", CompatStatus.IMPLEMENTED, aliases=("-t",), proxy_allowed=False),
+    _e(
+        "label list",
+        "--web",
+        CompatStatus.IMPLEMENTED,
+        "Open Issues, then select Labels. No list filters or output options.",
+        aliases=("-w",),
+        proxy_allowed=False,
+    ),
     _e("label create", None, CompatStatus.IMPLEMENTED, "Name/color only; no description.", proxy_allowed=False),
+    _e("label create", "--color", CompatStatus.IMPLEMENTED, aliases=("-c",), proxy_allowed=False),
+    _e("label create", "--force", CompatStatus.IMPLEMENTED, aliases=("-f",), proxy_allowed=False),
     _e("label edit", None, CompatStatus.IMPLEMENTED, "Update exact task label name/color.", proxy_allowed=False),
+    _e("label edit", "--name", CompatStatus.IMPLEMENTED, aliases=("-n",), proxy_allowed=False),
+    _e("label edit", "--color", CompatStatus.IMPLEMENTED, aliases=("-c",), proxy_allowed=False),
+    *(
+        _e(
+            f"label {verb}",
+            "--description",
+            CompatStatus.NOT_IN_CLI,
+            "No description field in GitCode v5.",
+            aliases=("-d",),
+            proxy_allowed=False,
+        )
+        for verb in ("create", "edit")
+    ),
     _e("label delete", None, CompatStatus.IMPLEMENTED, "Remove a task label and verify absence.", proxy_allowed=False),
+    _e("label delete", "--yes", CompatStatus.IMPLEMENTED, proxy_allowed=False),
     _e("label clone", None, CompatStatus.IMPLEMENTED, "Additive cross-repository copy.", proxy_allowed=False),
-    _e("org list", None, CompatStatus.IMPLEMENTED, "Authenticated user's GitCode organizations.", proxy_allowed=False),
+    _e("label clone", "--force", CompatStatus.IMPLEMENTED, aliases=("-f",), proxy_allowed=False),
+    *(
+        _e(f"label {verb}", "--repo", CompatStatus.IMPLEMENTED, aliases=("-R",), proxy_allowed=False)
+        for verb in ("list", "create", "edit", "delete", "clone")
+    ),
+    _e(
+        "org list",
+        None,
+        CompatStatus.IMPLEMENTED,
+        "Authenticated user's organizations; alias: ls.",
+        proxy_allowed=False,
+    ),
+    _e("org list", "--limit", CompatStatus.IMPLEMENTED, aliases=("-L",), proxy_allowed=False),
     _e(
         "org dashboards",
         None,
@@ -179,17 +393,124 @@ ENTRIES: list[CompatEntry] = [
         gc_extension=True,
         proxy_allowed=False,
     ),
-    _e("discussion list", None, CompatStatus.IMPLEMENTED, "Repository discussions.", proxy_allowed=False),
+    *(
+        _e("org dashboards", flag, CompatStatus.IMPLEMENTED, gc_extension=True, proxy_allowed=False)
+        for flag in ("--org", "--page", "--per-page", "--json")
+    ),
+    _e(
+        "discussion list",
+        None,
+        CompatStatus.IMPLEMENTED,
+        "Repository discussions; alias ls. Exact category names.",
+        proxy_allowed=False,
+    ),
+    _e(
+        "discussion list",
+        "--answered",
+        CompatStatus.IMPLEMENTED,
+        "Client-side is_answered filter, including =false.",
+        proxy_allowed=False,
+    ),
+    _e(
+        "discussion list",
+        "--label",
+        CompatStatus.IMPLEMENTED,
+        "Exact names; all requested labels must match.",
+        aliases=("-l",),
+        proxy_allowed=False,
+    ),
+    _e("discussion list", "--after", CompatStatus.IMPLEMENTED, "GitCode discussion number.", proxy_allowed=False),
+    _e("discussion list", "--web", CompatStatus.IMPLEMENTED, "Unfiltered list.", aliases=("-w",), proxy_allowed=False),
+    _e("discussion list", "--jq", CompatStatus.IMPLEMENTED, aliases=("-q",), proxy_allowed=False),
+    _e(
+        "discussion list",
+        "--template",
+        CompatStatus.IMPLEMENTED,
+        "Template subset.",
+        aliases=("-t",),
+        proxy_allowed=False,
+    ),
     _e(
         "discussion view",
         None,
         CompatStatus.IMPLEMENTED,
-        "Discussion and optional top-level comments.",
+        "Discussion number or GitCode URL; optional top-level comments. Use gc discussion replies for replies.",
         proxy_allowed=False,
     ),
-    _e("discussion create", None, CompatStatus.IMPLEMENTED, "Create in an existing category.", proxy_allowed=False),
-    _e("discussion edit", None, CompatStatus.IMPLEMENTED, "GitCode v5 full update.", proxy_allowed=False),
-    _e("discussion comment", None, CompatStatus.IMPLEMENTED, "Add a top-level comment.", proxy_allowed=False),
+    _e("discussion view", "--after", CompatStatus.IMPLEMENTED, "Top-level GitCode comment ID.", proxy_allowed=False),
+    _e("discussion view", "--web", CompatStatus.IMPLEMENTED, aliases=("-w",), proxy_allowed=False),
+    _e("discussion view", "--jq", CompatStatus.IMPLEMENTED, aliases=("-q",), proxy_allowed=False),
+    _e(
+        "discussion view",
+        "--template",
+        CompatStatus.IMPLEMENTED,
+        "Template subset.",
+        aliases=("-t",),
+        proxy_allowed=False,
+    ),
+    _e(
+        "discussion create",
+        None,
+        CompatStatus.IMPLEMENTED,
+        "Noninteractive; requires existing category name.",
+        proxy_allowed=False,
+    ),
+    _e("discussion create", "--label", CompatStatus.NOT_IN_CLI),
+    _e(
+        "discussion edit",
+        None,
+        CompatStatus.IMPLEMENTED,
+        "Noninteractive; send only supplied title, body or category.",
+        proxy_allowed=False,
+    ),
+    _e("discussion edit", "--add-label", CompatStatus.NOT_IN_CLI),
+    _e("discussion edit", "--remove-label", CompatStatus.NOT_IN_CLI),
+    _e(
+        "discussion comment",
+        None,
+        CompatStatus.IMPLEMENTED,
+        "Comment or reply to a verified top-level comment.",
+        proxy_allowed=False,
+    ),
+    _e(
+        "discussion comment",
+        "--comment-id",
+        CompatStatus.IMPLEMENTED,
+        "Requires discussion number.",
+        gc_extension=True,
+        proxy_allowed=False,
+    ),
+    _e("discussion comment", "--edit", CompatStatus.IMPLEMENTED, "Top-level only.", proxy_allowed=False),
+    _e("discussion comment", "--delete", CompatStatus.IMPLEMENTED, "Top-level only.", proxy_allowed=False),
+    _e("discussion comment", "--yes", CompatStatus.IMPLEMENTED, proxy_allowed=False),
+    *[
+        _e(f"discussion {command}", flag, CompatStatus.IMPLEMENTED, note, aliases=aliases, proxy_allowed=False)
+        for command, flag, aliases, note in (
+            ("list", "--author", ("-A",), "Exact login."),
+            ("list", "--category", ("-c",), "Exact category name."),
+            ("list", "--search", ("-S",), "GitCode title and description search."),
+            ("list", "--state", ("-s",), "Open by default."),
+            ("list", "--sort", (), "Updated order requires scanning all pages."),
+            ("list", "--order", (), "Ascending or descending."),
+            ("list", "--limit", ("-L",), "Applied after filtering."),
+            ("list", "--json", (), "GitCode list fields and web URL; no body."),
+            ("view", "--comments", ("-c",), "Top-level comments only."),
+            ("view", "--limit", ("-L",), "Maximum top-level comments."),
+            ("view", "--order", (), "Oldest or newest first."),
+            ("view", "--json", (), "GitCode fields; comments requests the top-level list."),
+        )
+    ],
+    *[
+        _e(f"discussion {command}", flag, CompatStatus.IMPLEMENTED, aliases=(alias,), proxy_allowed=False)
+        for flag, alias, commands in (
+            ("--repo", "-R", ("list", "view", "create", "edit", "comment")),
+            ("--title", "-t", ("create", "edit")),
+            ("--category", "-c", ("create", "edit")),
+            ("--body", "-b", ("create", "edit", "comment")),
+            ("--body-file", "-F", ("create", "edit", "comment")),
+        )
+        for command in commands
+    ],
     _e(
         "discussion replies",
         None,

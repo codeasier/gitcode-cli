@@ -22,7 +22,7 @@ def client():
 
 
 @pytest.fixture
-def run(client):
+def run(client, tmp_config_dir):
     @click.group()
     @click.option("-R", "repo")
     @click.pass_context
@@ -163,10 +163,10 @@ def test_page_safety_cap_fails_explicitly(run, client, monkeypatch):
         ["view", "4", "-R", "github.com/O/R"],
         ["create", "-R", "github.com/O/R", "-t", "x", "-c", "y", "-b", "z"],
         ["comment", "0", "-b", "comment"],
-        ["edit", "7", "-t", "x", "-b", "z"],
+        ["edit", "7", "-R", "O/R"],
         ["list", "-L", "0"],
         ["list", "-R", "O/R", "--json", "body"],
-        ["view", "2", "--json", "comments"],
+        ["view", "2", "--json", "reactionGroups"],
         ["comment", "5", "-b", "body", "-F", "-"],
         ["create", "-R", "O/R", "-t", " ", "-c", "cat", "-b", "x"],
     ],
@@ -402,6 +402,142 @@ def test_single_put_edit(run, client):
     assert client.mock_calls == [
         call.put("/repos/O/R/discuss/7", json={"title": "Title", "category_name": "Q&A", "md_content": "text"})
     ]
+
+
+@pytest.mark.parametrize(("flag", "value"), [("--answered", 1), ("--answered=true", 1), ("--answered=false", 0)])
+def test_discussion_answer_and_label_filters_before_limit(run, client, flag, value):
+    labels = [{"name": name} for name in ("help wanted", "bug", "docs")]
+    client.get.return_value = [
+        row(1, labels=labels, is_answered=1 - value),
+        row(2, labels=labels[:2], is_answered=value),
+        row(3, labels=labels, is_answered=value),
+    ]
+    result = run(
+        "discussion",
+        "ls",
+        "-R",
+        "O/R",
+        flag,
+        "-l",
+        "bug,help wanted",
+        "--label",
+        "docs",
+        "-L",
+        "1",
+        "--json",
+        "number",
+        "-t",
+        "{{range .}}{{.number}}{{end}}",
+    )
+    assert result.exit_code == 0 and result.output == "3"
+
+
+@pytest.mark.parametrize("flag", ["--answered=false", "--label=docs"])
+def test_missing_filter_data_is_not_a_negative_answer(run, client, flag):
+    client.get.return_value = [row(1)]
+    result = run("discussion", "list", "-R", "O/R", flag)
+    assert isinstance(result.exception, APIError)
+
+
+def test_discussion_url_and_comments_projection(run, client):
+    client.get.side_effect = [row(7), [{"id": "c"}]]
+    result = run("discussion", "view", "https://gitcode.com/O/R/discussions/7", "--json", "state,comments")
+    assert result.exit_code == 0
+    assert json.loads(result.output) == {"state": "OPEN", "comments": [{"id": "c"}]}
+    assert client.get.call_args_list[0] == call("/repos/O/R/discuss/7")
+
+
+@pytest.mark.parametrize(("flag", "field"), [("-b", "md_content"), ("-t", "title"), ("-c", "category_name")])
+def test_partial_edit_no_read_or_unrequested_fields(run, client, flag, field):
+    client.put.return_value = row(7, title="new", md_content="new", category={"name": "new"})
+    result = run("discussion", "edit", "https://gitcode.com/O/R/discussions/7", flag, "new")
+    assert result.exit_code == 0
+    assert client.mock_calls == [call.put("/repos/O/R/discuss/7", json={field: "new"})]
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://github.com/O/R/discussions/7",
+        "https://gitcode.com/O/X/discussions/7",
+        "https://gitcode.com/O/R/discussions/7#discussioncomment-../2",
+        "https://gitcode.com/O/../discussions/7",
+    ],
+)
+def test_comment_rejects_ambiguous_target(run, client, target):
+    result = run("discussion", "comment", target, "-R", "O/R", "-b", "new")
+    assert result.exit_code != 0 and not client.mock_calls
+
+
+def test_after_filters_sorts_then_limits(run, client):
+    client.get.return_value = [row(3), row(2, closed=1), row(1, updated="2026-02-01T00:00:00Z")]
+    result = run("-R", "O/R", "discussion", "list", "--after", "1", "-L", "1", "--json", "number,url")
+    assert json.loads(result.output) == [{"number": 3, "url": "https://gitcode.com/O/R/discussions/3"}]
+    result = run("-R", "O/R", "discussion", "list", "--after", "2")
+    assert result.exit_code == 2 and "not found" in result.output
+
+
+def test_after_comment_id(run, client):
+    client.get.side_effect = [row(1), [{"id": "a"}, {"id": "b"}, {"id": "c"}]]
+    result = run("-R", "O/R", "discussion", "view", "1", "--after", "a", "-L", "1", "--json", "comments")
+    assert json.loads(result.output) == {"comments": [{"id": "b"}]}
+
+
+@pytest.mark.parametrize("command,suffix", [(["list"], ""), (["view", "9"], "/9")])
+def test_web_no_transport(run, client, monkeypatch, command, suffix):
+    browser = MagicMock()
+    monkeypatch.setattr("gitcode_cli.commands.discussion.open_in_browser", browser)
+    assert run("-R", "O/R", "discussion", *command, "-w").exit_code == 0
+    browser.assert_called_once_with("https://gitcode.com/O/R/discussions" + suffix)
+    assert not client.mock_calls
+
+
+@pytest.mark.parametrize(
+    "command", [["create", "-l", "bug"], ["edit", "7", "--add-label", "bug"], ["edit", "7", "--remove-label", "bug"]]
+)
+def test_no_partial_label_write(run, client, command):
+    result = run("-R", "O/R", "discussion", *command, "-t", "T", "-c", "C", "-b", "B")
+    assert result.exit_code == 2 and "website" in result.output
+    assert not client.mock_calls
+
+
+def test_reply_and_edit_verified_target(run, client):
+    parent = {"id": "p", "is_hide": 0, "is_deleted": 0}
+    client.get.side_effect = [row(7), [parent], row(7), [parent]]
+    client.post.return_value = {"id": "r", "type": 2, "parent_id": "p", "discuss_id": "7", "md_content": "reply"}
+    result = run("discussion", "comment", "https://gitcode.com/O/R/discussions/7#discussioncomment-p", "-b", "reply")
+    assert result.exit_code == 0, result.exception
+    client.post.assert_called_once_with("/repos/O/R/discuss/7/comment/p/reply", json={"md_content": "reply"})
+    client.put.return_value = {"id": "p", "type": 1, "discuss_id": "7", "md_content": "edited"}
+    result = run("-R", "O/R", "discussion", "comment", "7", "--comment-id", "p", "--edit", "-b", "edited")
+    assert result.exit_code == 0, result.exception
+    client.put.assert_called_once_with("/repos/O/R/discuss/7/comment/p", json={"md_content": "edited"})
+
+
+def test_delete_only_after_confirmation_and_membership(run, client):
+    args = ["-R", "O/R", "discussion", "comment", "7", "--comment-id", "p", "--delete"]
+    assert run(*args, stdin="n\n").exit_code != 0 and not client.mock_calls
+    client.get.side_effect = [[], [{"id": "p", "is_hide": 0, "is_deleted": 0}]]
+    assert run(*args, "--yes").exit_code != 0
+    client.request.assert_not_called()
+    client.request.return_value = ""
+    assert run(*args, "--yes").exit_code == 0
+    client.request.assert_called_once_with("DELETE", "/repos/O/R/discuss/7/comment/p", response_format="text")
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--yes"],
+        ["--delete"],
+        ["--edit", "-b", "text"],
+        ["--comment-id", "p", "--delete", "--edit"],
+        ["--comment-id", "p", "--delete", "-b", "x"],
+    ],
+)
+def test_invalid_comment_options_no_network(run, client, args):
+    assert run("-R", "O/R", "discussion", "comment", "7", *args).exit_code == 2
+    assert not client.mock_calls
 
 
 def test_single_post_comment(run, client):

@@ -1,171 +1,47 @@
 {
   "groups": {
-    "auth": [
-      "login",
-      "logout",
-      "setup-git",
-      "status",
-      "switch",
-      "token"
-    ],
-    "issue": [
-      "list",
-      "view",
-      "create",
-      "close",
-      "comment",
-      "edit",
-      "reopen",
-      "status",
-      "delete",
-      "develop",
-      "lock",
-      "unlock",
-      "pin",
-      "unpin",
-      "transfer"
-    ],
-    "pr": [
-      "list",
-      "view",
-      "create",
-      "close",
-      "merge",
-      "comment",
-      "review",
-      "reopen",
-      "diff",
-      "checkout",
-      "status",
-      "edit",
-      "lock",
-      "unlock",
-      "ready",
-      "revert",
-      "update-branch"
-    ],
-    "repo": [
-      "view",
-      "list",
-      "create",
-      "clone",
-      "fork",
-      "edit",
-      "rename",
-      "delete",
-      "sync",
-      "set-default",
-      "archive",
-      "unarchive",
-      "gitignore",
-      "license"
-    ],
-    "release": [
-      "create",
-      "list",
-      "delete",
-      "delete-asset",
-      "download",
-      "edit",
-      "upload",
-      "verify",
-      "verify-asset",
-      "view"
-    ]
+    "auth": ["login", "logout", "setup-git", "status", "switch", "token"],
+    "issue": ["list", "view", "create", "close", "comment", "edit", "reopen", "status", "delete", "develop", "lock", "unlock", "pin", "unpin", "transfer"],
+    "pr": ["list", "view", "create", "close", "merge", "comment", "review", "reopen", "diff", "checkout", "status", "edit", "lock", "unlock", "ready", "revert", "update-branch"],
+    "repo": ["view", "list", "create", "clone", "fork", "edit", "rename", "delete", "sync", "set-default", "archive", "unarchive", "gitignore", "license"],
+    "release": ["create", "list", "delete", "delete-asset", "download", "edit", "upload", "verify", "verify-asset", "view"]
   },
   "exclude_flags": {
     "auth": {
       "login": [
-        {
-          "name": "--clipboard",
-          "reason": "No OAuth device flow for PAT login"
-        },
-        {
-          "name": "--scopes",
-          "reason": "GitCode manages PAT scopes"
-        },
-        {
-          "name": "--no-expiring",
-          "reason": "GitCode manages PAT expiration"
-        }
+        {"name": "--clipboard", "reason": "No OAuth device flow for PAT login"},
+        {"name": "--scopes", "reason": "GitCode manages PAT scopes"},
+        {"name": "--no-expiring", "reason": "GitCode manages PAT expiration"}
       ],
       "status": [
-        {
-          "name": "--show-token",
-          "reason": "status never displays the token"
-        }
+        {"name": "--show-token", "reason": "status never displays the token"}
       ]
     },
     "issue": {},
     "pr": {},
     "repo": {
       "clone": [
-        {
-          "name": "-u",
-          "reason": "direct gc preserves Git native upload-pack; parent registration uses the long flag only"
-        }
+        {"name": "-u", "reason": "direct gc preserves Git native upload-pack; parent registration uses the long flag only"}
       ],
       "create": [
-        {
-          "name": "--include-all-branches",
-          "reason": "GitCode project_template has no branch selector"
-        },
-        {
-          "name": "-t",
-          "reason": "team access grants have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--team",
-          "reason": "team access grants have no GitCode v5 equivalent"
-        }
+        {"name": "--include-all-branches", "reason": "GitCode project_template has no branch selector"},
+        {"name": "-t", "reason": "team access grants have no GitCode v5 equivalent"},
+        {"name": "--team", "reason": "team access grants have no GitCode v5 equivalent"}
       ],
       "edit": [
-        {
-          "name": "--allow-update-branch",
-          "reason": "branch update controls have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--enable-advanced-security",
-          "reason": "advanced security controls have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--enable-auto-merge",
-          "reason": "auto-merge controls have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--enable-merge-commit",
-          "reason": "merge method controls have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--enable-projects",
-          "reason": "project toggles have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--enable-rebase-merge",
-          "reason": "merge method controls have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--enable-secret-scanning",
-          "reason": "secret scanning has no GitCode v5 equivalent"
-        },
-        {
-          "name": "--enable-secret-scanning-push-protection",
-          "reason": "secret scanning has no GitCode v5 equivalent"
-        },
-        {
-          "name": "--squash-merge-commit-message",
-          "reason": "merge method controls have no GitCode v5 equivalent"
-        },
-        {
-          "name": "--template",
-          "reason": "repository template toggles have no GitCode v5 equivalent"
-        }
+        {"name": "--allow-update-branch", "reason": "branch update controls have no GitCode v5 equivalent"},
+        {"name": "--enable-advanced-security", "reason": "advanced security controls have no GitCode v5 equivalent"},
+        {"name": "--enable-auto-merge", "reason": "auto-merge controls have no GitCode v5 equivalent"},
+        {"name": "--enable-merge-commit", "reason": "merge method controls have no GitCode v5 equivalent"},
+        {"name": "--enable-projects", "reason": "project toggles have no GitCode v5 equivalent"},
+        {"name": "--enable-rebase-merge", "reason": "merge method controls have no GitCode v5 equivalent"},
+        {"name": "--enable-secret-scanning", "reason": "secret scanning has no GitCode v5 equivalent"},
+        {"name": "--enable-secret-scanning-push-protection", "reason": "secret scanning has no GitCode v5 equivalent"},
+        {"name": "--squash-merge-commit-message", "reason": "merge method controls have no GitCode v5 equivalent"},
+        {"name": "--template", "reason": "repository template toggles have no GitCode v5 equivalent"}
       ],
       "sync": [
-        {
-          "name": "--force",
-          "reason": "GitCode fork sync has no force mode"
-        }
+        {"name": "--force", "reason": "GitCode fork sync has no force mode"}
       ]
     }
   },
@@ -196,10 +72,6 @@
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
           },
-          "alias": {
-            "category": "deferred",
-            "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
-          },
           "attestation": {
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
@@ -208,27 +80,11 @@
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
           },
-          "extension": {
-            "category": "deferred",
-            "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
-          },
           "gpg-key": {
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
           },
-          "preview": {
-            "category": "deferred",
-            "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
-          },
-          "ruleset": {
-            "category": "deferred",
-            "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
-          },
           "secret": {
-            "category": "deferred",
-            "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
-          },
-          "ssh-key": {
             "category": "deferred",
             "reason": "This gh command is not exposed by the gc root command; implementing its behavior remains out of this help-test batch."
           },
@@ -238,6 +94,9 @@
           }
         },
         "additional_commands": {
+          "help": {"category": "extension", "reason": "Show help topics explicitly.", "value": "Show command help or a help topic"},
+          "skill": {"category": "extension", "reason": "Added in a newer gh release.", "value": "Install and manage agent skills (preview)"},
+          "event": {"category": "extension", "reason": "Added in a newer gh release.", "value": "Listen to platform events (preview)"},
           "discussion": {
             "category": "extension",
             "reason": "gc exposes the GitCode repository discussion API.",
@@ -257,19 +116,13 @@
             "category": "extension",
             "reason": "gc offers an explicit version subcommand in addition to --version.",
             "value": "Show cli version"
-          },
-          "help": {
-            "category": "extension",
-            "reason": "Show help topics explicitly.",
-            "value": "Show command help or a help topic"
-          },
-          "event": {
-            "category": "extension",
-            "reason": "Added in a newer gh release.",
-            "value": "Listen to platform events (preview)"
           }
         },
         "changed_commands": {
+          "co": {"category": "wording", "reason": "Shares checkout help.", "value": "Check out a pull request locally"},
+          "project": {"category": "platform", "reason": "GitCode organization dashboard API.", "value": "Work with platform organization dashboards"},
+          "ruleset": {"category": "platform", "reason": "Repository protection rules only.", "value": "View repository branch protection rules"},
+          "status": {"category": "wording", "reason": "Concise description of personal status.", "value": "Show your platform work across repositories"},
           "api": {
             "category": "semantics",
             "reason": "gc exposes fixed-origin GitCode REST v5/v8 rather than GitHub REST/GraphQL.",
@@ -304,21 +157,6 @@
             "category": "semantics",
             "reason": "gc authentication stores a GitCode token; it does not configure native Git credentials.",
             "value": "Authenticate cli with platform"
-          },
-          "status": {
-            "category": "wording",
-            "reason": "Concise description of personal status.",
-            "value": "Show your platform work across repositories"
-          },
-          "project": {
-            "category": "platform",
-            "reason": "GitCode organization dashboard API.",
-            "value": "Work with platform organization dashboards"
-          },
-          "co": {
-            "category": "wording",
-            "reason": "Shares checkout help.",
-            "value": "Check out a pull request locally"
           }
         },
         "additional_flags": {
@@ -359,38 +197,14 @@
             "reason": "GitCode returns associated pull requests; the relation does not establish that a PR closes the issue.",
             "value": "List platform-native PR associations observed for an issue"
           },
-          "artifact": {
-            "category": "deferred",
-            "reason": "gh 2.108.0 syntax; no verified GitCode API.",
-            "value": "Manage issue artifacts (unavailable)"
-          }
+          "artifact": {"category": "deferred", "reason": "gh 2.108.0 syntax; no verified GitCode API.", "value": "Manage issue artifacts (unavailable)"}
         },
         "changed_commands": {
-          "lock": {
-            "category": "platform",
-            "reason": "No verified API.",
-            "value": "Lock issue conversation (unavailable)"
-          },
-          "pin": {
-            "category": "platform",
-            "reason": "No verified API.",
-            "value": "Pin an issue (unavailable)"
-          },
-          "transfer": {
-            "category": "platform",
-            "reason": "No verified API.",
-            "value": "Transfer issue to another repository (unavailable)"
-          },
-          "unlock": {
-            "category": "platform",
-            "reason": "No verified API.",
-            "value": "Unlock issue conversation (unavailable)"
-          },
-          "unpin": {
-            "category": "platform",
-            "reason": "No verified API.",
-            "value": "Unpin an issue (unavailable)"
-          }
+          "lock": {"category": "platform", "reason": "No verified API.", "value": "Lock issue conversation (unavailable)"},
+          "pin": {"category": "platform", "reason": "No verified API.", "value": "Pin an issue (unavailable)"},
+          "transfer": {"category": "platform", "reason": "No verified API.", "value": "Transfer issue to another repository (unavailable)"},
+          "unlock": {"category": "platform", "reason": "No verified API.", "value": "Unlock issue conversation (unavailable)"},
+          "unpin": {"category": "platform", "reason": "No verified API.", "value": "Unpin an issue (unavailable)"}
         }
       },
       "issue create": {
@@ -401,46 +215,11 @@
           ]
         },
         "additional_flags": {
-          "--attach": {
-            "category": "platform",
-            "reason": "GitCode uploads append Markdown links.",
-            "value": {
-              "target": "--attach",
-              "takes_value": true
-            }
-          },
-          "--blocked-by": {
-            "category": "deferred",
-            "reason": "gh 2.108.0 syntax only.",
-            "value": {
-              "target": "--blocked-by",
-              "takes_value": true
-            }
-          },
-          "--blocking": {
-            "category": "deferred",
-            "reason": "gh 2.108.0 syntax only.",
-            "value": {
-              "target": "--blocking",
-              "takes_value": true
-            }
-          },
-          "--parent": {
-            "category": "deferred",
-            "reason": "gh 2.108.0 syntax only.",
-            "value": {
-              "target": "--parent",
-              "takes_value": true
-            }
-          },
-          "--type": {
-            "category": "platform",
-            "reason": "Enterprise issue type from gh 2.108.0.",
-            "value": {
-              "target": "--type",
-              "takes_value": true
-            }
-          },
+          "--attach": {"category": "platform", "reason": "GitCode uploads append Markdown links.", "value": {"target": "--attach", "takes_value": true}},
+          "--blocked-by": {"category": "deferred", "reason": "gh 2.108.0 syntax only.", "value": {"target": "--blocked-by", "takes_value": true}},
+          "--blocking": {"category": "deferred", "reason": "gh 2.108.0 syntax only.", "value": {"target": "--blocking", "takes_value": true}},
+          "--parent": {"category": "deferred", "reason": "gh 2.108.0 syntax only.", "value": {"target": "--parent", "takes_value": true}},
+          "--type": {"category": "platform", "reason": "Enterprise issue type from gh 2.108.0.", "value": {"target": "--type", "takes_value": true}},
           "--json": {
             "category": "extension",
             "reason": "gc create additionally supports JSON output selection.",
@@ -485,26 +264,10 @@
           }
         },
         "changed_commands": {
-          "lock": {
-            "category": "platform",
-            "reason": "No verified conversation lock API.",
-            "value": "Lock conversation on a pull request (unsupported)"
-          },
-          "unlock": {
-            "category": "platform",
-            "reason": "No verified conversation unlock API.",
-            "value": "Unlock conversation on a pull request (unsupported)"
-          },
-          "revert": {
-            "category": "semantics",
-            "reason": "Same-repository two-parent merges require an explicit SHA.",
-            "value": "Create a revert PR for a verified merge commit"
-          },
-          "update-branch": {
-            "category": "semantics",
-            "reason": "Same-repository, non-rewriting merges only.",
-            "value": "Merge the verified base into a PR branch"
-          },
+          "lock": {"category": "platform", "reason": "No verified conversation lock API.", "value": "Lock conversation on a pull request (unsupported)"},
+          "unlock": {"category": "platform", "reason": "No verified conversation unlock API.", "value": "Unlock conversation on a pull request (unsupported)"},
+          "revert": {"category": "semantics", "reason": "Same-repository two-parent merges require an explicit SHA.", "value": "Create a revert PR for a verified merge commit"},
+          "update-branch": {"category": "semantics", "reason": "Same-repository, non-rewriting merges only.", "value": "Merge the verified base into a PR branch"},
           "checks": {
             "category": "semantics",
             "reason": "gc separates GitCode v5 merge gates from bounded, exact-head v8 workflow observations.",
@@ -545,14 +308,7 @@
           ]
         },
         "additional_flags": {
-          "--attach": {
-            "category": "platform",
-            "reason": "gh 2.108.0 option; GitCode uploads append Markdown links.",
-            "value": {
-              "target": "--attach",
-              "takes_value": true
-            }
-          },
+          "--attach": {"category": "platform", "reason": "gh 2.108.0 option; GitCode uploads append Markdown links.", "value": {"target": "--attach", "takes_value": true}},
           "--json": {
             "category": "extension",
             "reason": "gc create additionally supports JSON output selection.",
@@ -592,10 +348,7 @@
           "--scope": {
             "category": "extension",
             "reason": "Direct gc can select one GitCode personal PR queue.",
-            "value": {
-              "target": "--scope",
-              "takes_value": true
-            }
+            "value": {"target": "--scope", "takes_value": true}
           }
         },
         "gc_invariants": {

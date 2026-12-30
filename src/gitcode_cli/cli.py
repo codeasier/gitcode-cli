@@ -10,6 +10,7 @@ from click.shell_completion import get_completion_class
 
 from . import __version__
 from .commands.actions import pr_checks, run, workflow
+from .commands.alias import alias_group, expand_root_args
 from .commands.api import api_command
 from .commands.auth import auth_group
 from .commands.browse import browse_cmd
@@ -17,16 +18,21 @@ from .commands.compat import compat_group
 from .commands.config import config_group
 from .commands.discussion import discussion_group
 from .commands.event import event_group
+from .commands.extension import extension_group
 from .commands.help import help_command, licenses, powershell_completion
 from .commands.issue import issue_group
+from .commands.keys import ssh_key_group
 from .commands.label import label_group
 from .commands.org import org_group
 from .commands.pr import pr_group
+from .commands.preview import preview_group
 from .commands.project import project_group
 from .commands.release import release_group
 from .commands.repo import repo_group
+from .commands.ruleset import ruleset_group
 from .commands.search import search_group
 from .commands.setup import setup_group
+from .commands.skill import skill_group
 from .commands.status import status_cmd
 from .config import get_token
 from .context import AppContext
@@ -62,6 +68,9 @@ def _get_version() -> str:
 
 
 class _GCMainGroup(GCSectionGroup):
+    def resolve_command(self, ctx: click.Context, args: list[str]):
+        return super().resolve_command(ctx, expand_root_args(ctx, args))
+
     def main(self, *args: Any, **kwargs: Any) -> Any:
         # Click may print help or usage errors before invoking the group callback.
         _configure_stdout_encoding()
@@ -99,18 +108,23 @@ set_gc_help(
     gc_command_sections=[
         ("CORE COMMANDS", ["auth", "browse", "issue", "pr", "project", "repo", "release"]),
         ("DISCOVERY AND COMMUNITY COMMANDS", ["search", "label", "org", "discussion"]),
-        ("AUTOMATION COMMANDS", ["event", "run", "workflow"]),
+        ("AUTOMATION COMMANDS", ["event", "run", "skill", "workflow"]),
         ("ALIAS COMMANDS", ["co"]),
         (
             "ADDITIONAL COMMANDS",
             [
+                "alias",
                 "api",
                 "compat",
                 "completion",
                 "config",
+                "extension",
                 "help",
                 "licenses",
+                "preview",
+                "ruleset",
                 "setup",
+                "ssh-key",
                 "status",
                 "version",
             ],
@@ -135,9 +149,14 @@ issue_group.short_help = "Manage issues"  # type: ignore[attr-defined]
 pr_group.short_help = "Manage pull requests"  # type: ignore[attr-defined]
 repo_group.short_help = "Manage repositories"  # type: ignore[attr-defined]
 release_group.short_help = "Manage releases"
+alias_group.short_help = "Create command shortcuts"
 config_group.short_help = "Manage configuration for gc"
+extension_group.short_help = "Manage gc extensions"
 event_group.short_help = "Listen to GitCode events (preview)"
 project_group.short_help = "Work with GitCode organization dashboards"
+preview_group.short_help = "Execute previews for gc features"
+ruleset_group.short_help = "View repository branch protection rules"
+skill_group.short_help = "Install and manage agent skills (preview)"
 status_cmd.short_help = "Show your GitCode work across repositories"
 compat_group.short_help = "Inspect gc ↔ gh compatibility"  # type: ignore[attr-defined]
 setup_group.short_help = "Configure optional gc integrations"  # type: ignore[attr-defined]
@@ -170,13 +189,21 @@ def completion_command(ctx: click.Context, shell: str | None, shell_option: str 
     safe_echo(comp.source())
 
 
+main.add_command(alias_group)
 main.add_command(browse_cmd)
 main.add_command(config_group)
 main.add_command(status_cmd)
+main.add_command(preview_group)
 main.add_command(project_group)
 main.add_command(event_group)
+main.add_command(skill_group)
+main.add_command(extension_group)
+main.add_command(extension_group, name="ext")
+main.add_command(extension_group, name="extensions")
 main.add_command(help_command)
 main.add_command(licenses)
+main.add_command(ruleset_group)
+main.add_command(ssh_key_group)
 main.add_command(auth_group)  # type: ignore[attr-defined]
 main.add_command(issue_group)  # type: ignore[attr-defined]
 pr_group.add_command(pr_checks)  # type: ignore[attr-defined]
@@ -218,13 +245,7 @@ def _add_repo_selector(group: click.Group) -> None:
     )
 
 
-for _group in (
-    issue_group,
-    pr_group,
-    run,
-    workflow,
-    discussion_group,
-):
+for _group in (issue_group, pr_group, run, workflow, discussion_group):
     _add_repo_selector(_group)
 if isinstance(_artifact := issue_group.commands.get("artifact"), click.Group):
     _add_repo_selector(_artifact)

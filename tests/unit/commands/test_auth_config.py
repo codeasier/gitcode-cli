@@ -324,3 +324,41 @@ def test_disabled_prompt_skips_implicit_comment_editor_on_tty(run, monkeypatch):
     result = run("pr", "comment", "42", "-R", "org/project", "--edit-last", code=1)
     assert "Use --editor" in result
     client.patch.assert_not_called()
+
+
+def test_extension_browse_stops_after_first_page_when_prompts_disabled(run, monkeypatch):
+    run("config", "set", "prompt", "disabled")
+    tty = MagicMock()
+    tty.stdin.isatty.return_value = tty.stdout.isatty.return_value = True
+    monkeypatch.setattr("gitcode_cli.commands.extension.sys", tty)
+    monkeypatch.setattr(click, "prompt", lambda *args, **kw: pytest.fail("unexpected prompt"))
+    discover = MagicMock(return_value=[])
+    monkeypatch.setattr("gitcode_cli.commands.extension._discover", discover)
+    run("extension", "browse")
+    discover.assert_called_once()
+
+
+def test_disabled_prompt_blocks_delete_but_allows_explicit_confirmation_and_preview(run, monkeypatch):
+    client = MagicMock()
+    monkeypatch.setattr("gitcode_cli.context.AppContext.client", lambda self: client)
+    run("config", "set", "prompt", "disabled", "-hgitcode.com")
+    assert "disabled" in run("repo", "delete", "org/project", code=1, stdin="y\n")
+    assert not client.mock_calls
+    run("repo", "delete", "org/project", "--yes")
+    client.delete.assert_called_once_with("/repos/org/project")
+    assert "Continue with the example?" in run("preview", "prompter", "confirm", stdin="n\n")
+
+
+def test_confirmation_options_are_forwarded_without_inventing_defaults(run, monkeypatch):
+    confirm = MagicMock(return_value=True)
+    monkeypatch.setattr(click, "confirm", confirm)
+    assert utils.confirm("Stop?", abort=True, err=True)
+    assert utils.confirm("Delete?", default=False)
+    assert confirm.call_args_list == [call("Stop?", abort=True, err=True), call("Delete?", default=False)]
+
+
+def test_ruleset_requires_explicit_pattern_when_prompts_disabled(run, monkeypatch):
+    monkeypatch.setattr("gitcode_cli.commands.ruleset._rules", lambda *args: [{"name": "main"}])
+    run("config", "set", "prompt", "disabled")
+    assert "Specify a branch pattern" in run("ruleset", "view", code=1, stdin="main\n")
+    assert json.loads(run("ruleset", "view", "main")) == {"name": "main"}

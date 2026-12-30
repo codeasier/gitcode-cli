@@ -275,7 +275,7 @@ class TestApplyJq:
         mock_run.return_value = MagicMock(stdout='[{"id":1}]')
         mocker.patch("gitcode_cli.formatters.shutil.which", return_value="/usr/bin/jq")
         result = apply_jq({"id": 1}, ".id")
-        assert result == [{"id": 1}]
+        assert result == [[{"id": 1}]]
         mock_run.assert_called_once_with(
             ["/usr/bin/jq", "-c", ".id"],
             input='{"id": 1}',

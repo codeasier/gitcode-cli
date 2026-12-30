@@ -1,5 +1,7 @@
 # 使用 Agent 操作本项目
 
+先用 `gc version`、`gc help reference` 和具体命令的 `--help` 核对安装版本，参阅[命令指南](gh-compatibility.md#命令指南)与 [gh 2.108.0 对照](../gh-2.108.0.md)。帮助里列出的操作可能明确标为不可用。写入前核对仓库和账号；修改全局 Git 凭据助手、执行扩展、安装 Agent 指令或发布发行版前分别确认。下载内容按不可信输入审阅。
+
 ## 你可以让 Agent 帮你做什么
 
 你可以让 agent 协助你：
@@ -109,7 +111,7 @@ pip install -e ".[dev]"
 ```bash
 gc auth login
 gc auth status
-gc auth token
+gc auth status --active --json hosts
 gc auth logout
 ```
 

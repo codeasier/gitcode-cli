@@ -10,6 +10,9 @@
 - [测试架构](../../tests/README.md) — 测试分层与设计意图
 - [路线图](../../ROADMAP.md) — 规划中的能力与兼容性差距
 - [兼容性说明](gh-compatibility.md) — 与 `gh` 对齐的能力及 GitCode 差异
+- [命令指南](gh-compatibility.md#命令指南) · [gh 2.108.0 对照与来源](../gh-2.108.0.md)
+- [REST 请求与缓存（英文）](../en/gitcode-rest-cli.md) · [JSON 输出](json-output.md) · [同步 fork](repo-sync.md)
+- [PR 检查与工作流（英文）](../en/actions-evidence.md) · [制品下载与解压（英文）](../en/actions-artifacts.md)
 - [发行版工作流](release-cli.md)：浏览、发布发行版和传输附件
 - [全站搜索](../en/global-search.md)
 - [仓库任务标签](../en/task-labels.md)

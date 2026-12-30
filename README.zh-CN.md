@@ -75,6 +75,7 @@ gc workflow view ci.yml --yaml --ref 0123456789abcdef0123456789abcdef01234567 -R
 - [GitCode Actions 和 PR 检查](docs/en/actions-evidence.md)
 - [开发指南](docs/zh-CN/development.md)
 - [兼容性说明](docs/zh-CN/gh-compatibility.md)
+- [gh 2.108.0 命令与参数对照](docs/gh-2.108.0.md) · [新增命令组用法与注意事项](docs/zh-CN/gh-compatibility.md#命令指南)
 
 ## 仓库选择
 
@@ -98,7 +99,7 @@ gc pr list -R owner/repo
 ```bash
 gc auth login
 gc auth status
-gc auth token
+gc auth status --active --json hosts
 gc auth logout
 ```
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime, timedelta, timezone
+from inspect import signature
 from unittest.mock import Mock, call
 
 import pytest
@@ -27,7 +28,8 @@ def app(monkeypatch, tmp_config_dir):
 
 
 def run_event(app, *args):
-    return CliRunner().invoke(event.event_group, list(args), obj={"app": app})
+    runner = CliRunner(**({"mix_stderr": False} if "mix_stderr" in signature(CliRunner).parameters else {}))
+    return runner.invoke(event.event_group, list(args), obj={"app": app})
 
 
 def create(app, *extra):
@@ -101,7 +103,7 @@ def test_no_file_on_invalid_subscription(app, tmp_config_dir, extra):
 )
 def test_no_secret_resource_saved(app, tmp_config_dir, url):
     result = run_event(app, "subscription", "create", "--resource", url, "--event", HEAD)
-    assert result.exit_code != 0 and "secret" not in result.output
+    assert result.exit_code != 0 and "secret" not in result.stdout + result.stderr
     assert not list(tmp_config_dir.iterdir())
 
 
@@ -117,7 +119,7 @@ def test_corrupted_storage_not_used_or_replaced(app, tmp_config_dir):
         ["subscription", "delete", identity],
     ):
         result = run_event(app, *args)
-        assert result.exit_code == 1 and "never-echo-this" not in result.output
+        assert result.exit_code == 1 and "never-echo-this" not in result.stdout + result.stderr
     assert create(app).exit_code == 1
     assert json.loads(path.read_text()) == rows
     app.client.assert_not_called()
@@ -145,7 +147,8 @@ def test_atomic_save_failure_preserves_previous_file(app, tmp_config_dir, monkey
 
 
 def invoke(app, *args, resource=URL):
-    return CliRunner().invoke(event.event_group, ["listen", "--resource", resource, *args], obj={"app": app})
+    runner = CliRunner(**({"mix_stderr": False} if "mix_stderr" in signature(CliRunner).parameters else {}))
+    return runner.invoke(event.event_group, ["listen", "--resource", resource, *args], obj={"app": app})
 
 
 def pr(sha="a", state="open", draft=False):
